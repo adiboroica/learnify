@@ -1,0 +1,56 @@
+services:
+  backend:
+    build:
+      context: ./backend
+      target: prod
+    ports:
+      - "8080:8000"
+    env_file: .env
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        # NEXT_PUBLIC_* must be a build-time arg — Next.js inlines these at
+        # build time, so a runtime `environment:` would not reach the browser
+        # bundle (audit M4). Compose passes this through to Dockerfile's ARG.
+        NEXT_PUBLIC_API_URL: http://localhost:8080
+    ports:
+      - "3000:3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"require('http').get('http://localhost:3000/', r => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))\""]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
+
+  backend-tests:
+    build:
+      context: ./backend
+      target: dev
+    profiles:
+      - test
+    volumes:
+      - ./backend/tests:/app/tests
+      - ./backend/src:/app/src
+    entrypoint: ["pytest"]
+
+  frontend-tests:
+    build:
+      context: ./frontend
+      target: base
+    profiles:
+      - test
+    volumes:
+      - ./frontend/src:/app/src
+      - ./frontend/tests:/app/tests
+    entrypoint: ["npm", "test"]

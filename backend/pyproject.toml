@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=61.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "learnify-backend"
+version = "1.0.0"
+description = "Learnify backend — document processing and AI-powered learning tools"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi==0.135.3",
+    "uvicorn==0.44.0",
+    "pydantic==2.12.5",
+    "pymupdf4llm==1.27.2.2",
+    "ebooklib==0.20",
+    "Pillow==12.2.0",
+    "openai==2.30.0",
+    "anthropic==0.89.0",
+    "tiktoken==0.12.0",
+    "python-dotenv==1.2.2",
+    "httpx==0.28.1",
+    "python-multipart==0.0.20",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest==9.0.2",
+    "pytest-asyncio==1.3.0",
+    "import-linter==2.11",
+    # Run via:  docker compose run --rm backend-tests pip-audit
+    "pip-audit==2.7.3",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["*_test.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+
+# Architecture contracts live at tests/architecture/.importlinter

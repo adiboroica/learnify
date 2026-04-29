@@ -1,0 +1,24 @@
+# Dev override — opt-in via:
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up
+#
+# Provides hot-reload for both backend and frontend by switching to dev image
+# stages and mounting source from the host.
+
+services:
+  backend:
+    build:
+      target: dev
+    volumes:
+      - ./backend/src:/app/src
+      - ./backend/tests:/app/tests
+    command:
+      ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+
+  frontend:
+    build:
+      target: base
+    volumes:
+      - ./frontend/src:/app/src
+      - ./frontend/public:/app/public
+      - /app/node_modules
+    command: ["npm", "run", "dev"]

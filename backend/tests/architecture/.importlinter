@@ -1,0 +1,81 @@
+[importlinter]
+root_packages =
+    tools
+    libs
+    app
+include_external_packages = True
+
+[importlinter:contract:tools-independent]
+name = Tools don't import each other
+type = independence
+modules =
+    tools.file_processor
+    tools.summarizer
+    tools.quiz_generator
+    tools.image_extractor
+
+[importlinter:contract:tools-no-app]
+name = Tools don't import from app
+type = forbidden
+source_modules =
+    tools.file_processor
+    tools.summarizer
+    tools.quiz_generator
+    tools.image_extractor
+forbidden_modules =
+    app
+
+[importlinter:contract:libs-no-app]
+name = Libs don't import from app
+type = forbidden
+source_modules =
+    libs
+forbidden_modules =
+    app
+
+[importlinter:contract:libs-no-tools]
+name = Libs don't import from tools
+type = forbidden
+source_modules =
+    libs
+forbidden_modules =
+    tools
+
+[importlinter:contract:orchestrator-no-upward-imports]
+name = app.orchestrator never imports from app.api (one-way dependency within app)
+type = forbidden
+source_modules =
+    app.orchestrator
+forbidden_modules =
+    app.api
+
+[importlinter:contract:schemas-leaf]
+name = app.schemas is a leaf module
+type = forbidden
+allow_indirect_imports = True
+source_modules =
+    app.schemas
+forbidden_modules =
+    app.api
+    app.orchestrator
+    tools
+    libs
+
+[importlinter:contract:ai-sdks-confined-to-ai-client]
+name = AI SDKs (openai, anthropic, tiktoken) are confined to libs.ai_client
+type = forbidden
+allow_indirect_imports = True
+source_modules =
+    app.api
+    app.orchestrator
+    app.schemas
+    tools.file_processor
+    tools.summarizer
+    tools.quiz_generator
+    tools.image_extractor
+    libs.markdown_formatter
+    libs.ai_chunking
+forbidden_modules =
+    openai
+    anthropic
+    tiktoken
