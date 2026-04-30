@@ -68,6 +68,8 @@ Callers never have to think about waiting — they just call `generate()` and th
 
 No hardcoded rate limits or tier configuration needed.
 
+Rate-limit header parsing is deliberately fault-tolerant: a regex-based duration parser handles every Go-duration shape OpenAI emits (`100ms`, `7.91s`, `1h2m3s`, sub-millisecond units), and `update_from_headers` swallows any parse failure with a warning log. The bookkeeping is advisory metadata for the *next* call — a malformed header must never propagate to the caller and lose the AI response that just succeeded.
+
 ## ❌ Error Handling
 
 The AI client relies on the provider SDKs' built-in retry logic for transient errors (429, 500, network timeouts). Errors that persist after SDK retries are raised to the caller — the AI client does not add its own retry layer.

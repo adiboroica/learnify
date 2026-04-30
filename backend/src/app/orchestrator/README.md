@@ -16,7 +16,7 @@ Tools use neutral content block types (`text`, `image`). The public API uses the
 | File processor output                 | Summarizer input                                     | Summarize pipeline                                                  |
 | File processor output                 | Quiz generator input                                 | Quiz pipeline                                                       |
 | Tool content blocks (`text`, `image`) | AI-client blocks (`input_text`, `input_image`)       | Only on the AI-call path — `file_sections_to_ai_input` in `converters.py` |
-| Flat sections (document order)        | Nested tree (parent.children populated)              | Before serving `/api/extract/content`, and SSE `result_sections` for summary/quizzes — see `tree_builder.build_tree()` |
+| Flat sections (document order)        | Doc-title-rooted tree (one `level=0` root with chapters under `children`) | Before serving `/api/extract/content`, and SSE `result_section` for summary/quizzes — `tree_builder.build_tree()` nests the per-chapter forest, then the orchestrator wraps it in the metadata-titled root |
 
 ## 🔗 Pipelines
 

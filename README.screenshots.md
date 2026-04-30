@@ -60,11 +60,13 @@ What's on the page (top to bottom):
 - A prompt-style selector with three presets — `Bullet Points`, `Narrative`, `Custom` — wired to a read-only prompt preview that becomes editable when `Custom` is selected.
 - A `Generate Summary` button. After generation, the result panel exposes a `Download` dropdown offering Markdown or JSON.
 
+While a run is in flight, the Generate button is replaced with a red `Cancel` button that asks the backend to stop after the current section — partial sections that already finished still render and are downloadable. The page also survives refresh and tab navigation: the job runs server-side and the page reconnects to it on next mount via a persisted job id (the static screenshot above predates this UI).
+
 ### Generate Quizzes
 
 ![Generate Quizzes page with the same Extraction Settings + Upload + Download Book + AI Model Settings layout as Generate Summary; Quiz Type selector with Multiple Choice active, and a Generate Quizzes button](docs/screenshots/05-generate-quizzes.png)
 
-The same flow as Generate Summary, aimed at quiz questions instead of summaries. Upload the same kinds of documents, configure the same Extraction Settings + AI Model Settings disclosures, and pick a quiz type (`Multiple Choice` or a `Custom` prompt). The result is rendered as markdown and downloadable as Markdown or as a nested JSON tree.
+The same flow as Generate Summary, aimed at quiz questions instead of summaries. Upload the same kinds of documents, configure the same Extraction Settings + AI Model Settings disclosures, and pick a quiz type (`Multiple Choice` or a `Custom` prompt). The result is rendered as markdown and downloadable as Markdown or as a nested JSON tree. Cancel mid-run + refresh-survival behave the same as on the Generate Summary page.
 
 ## 🔗 Related
 

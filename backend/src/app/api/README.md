@@ -30,7 +30,7 @@ The `/api/generate/summary` and `/api/generate/quizzes` endpoints return a strea
 | `chunking`   | Section was split into chunks                                                                |
 | `reducing`   | Chunk results being combined (summarizer only)                                               |
 | `complete`   | Full result ready                                                                            |
-| `cancelled`  | Run cancelled by the user; `result` and `result_sections` carry the partial work that finished |
+| `cancelled`  | Run cancelled by the user; `result` and `result_section` carry the partial work that finished |
 | `error`      | Something went wrong                                                                         |
 
 The `complete` event payload carries two parallel result forms:

@@ -20,7 +20,7 @@ The summarizer takes a list of sections (text + images) and produces a summary f
 Two parallel forms are produced:
 
 - A **markdown string** — all section summaries concatenated. Each section is prefixed with a heading at the correct level with a numbered emoji (e.g., `## 1️⃣ Chapter 1`). Any sub-headings the AI creates are shifted to the correct depth in the document hierarchy. Used for the in-browser display.
-- A **flat list of `ResultSection` records** (`{level, title, content}`) — one per input section, with `content` being the raw AI output (no emoji prefix, no heading shift). Used for structured JSON export. The orchestrator nests this flat list into a tree before sending it to the API consumer.
+- A **flat list of `ResultSection` records** (`{level, title, content}`) — one per input section, with `content` being the raw AI output (no emoji prefix, no heading shift). Used for structured JSON export. The orchestrator nests this flat list into a tree, then wraps the tree under a `level=0` doc-title root before exposing it to the API consumer as the singular `result_section` field.
 
 Progress updates are yielded during processing. Each update includes `current` and `total` counters (e.g., 3/12) so the caller can track exactly where processing stands.
 

@@ -11,11 +11,11 @@ Shared helpers for shaping AI output into a coherent markdown document: building
 | Function               | Description                                                                                          |
 | ---------------------- | ---------------------------------------------------------------------------------------------------- |
 | `format_section_title` | Build a section title like `## 1️⃣ Chapter 1` from a raw title and depth level                       |
-| `shift_headings`       | Shift every markdown heading in a string by N levels (caps at `h6`) — used to nest AI output cleanly |
+| `shift_headings`       | Shift every markdown heading in a string by N levels — accepts negative offsets, clamped to the `[1, 6]` range so it never produces zero-hash "headings" or `#######` |
 
 ## 🏗️ Design
 
-- **AI emits `#` top-level** — prompts instruct the AI to use `#` as its top-level heading; callers use `shift_headings(ai_output, section_level + 1)` to place it at the right depth in the final document
+- **Bidirectional shift** — `shift_headings` accepts positive *or* negative offsets, clamping at h1 / h6. Negative offsets matter because `libs/ai_chunking.format_ai_response` computes the shift dynamically (target depth − AI's actual minimum heading depth) instead of using a fixed `section_level + 1`, so the value can be negative when the AI overshoots.
 - **Stdlib-only** — the module imports only `re`, keeping it trivially reusable with no new transitive dependencies
 
 ## 🔗 Dependencies

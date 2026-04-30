@@ -21,8 +21,11 @@ Tests the API endpoints end-to-end using HTTP requests against the running FastA
 | Section level range                      | Every emitted `section.level` is between 1 and 6 inclusive                                                          |
 | Flat document                            | A doc without headings still returns `children: []` (not missing) at every leaf                                     |
 | Depth-2 splitting                        | `max_depth=2` splits chapters and sub-chapters; deeper headings collapse into the leaf                              |
-| `/api/generate/summary`                  | SSE stream — final `complete` event includes both `result` (markdown) and nested `result_sections`                  |
-| `/api/generate/quizzes`                  | SSE stream — final `complete` event includes both `result` (markdown) and nested `result_sections`                  |
+| `/api/generate/summary`                  | SSE stream — final `complete` event carries `result` (markdown leading with `# Title`) and `result_section` (single doc-title-rooted tree)                |
+| `/api/generate/quizzes`                  | SSE stream — final `complete` event carries `result` (markdown leading with `# Title`) and `result_section` (single doc-title-rooted tree)                |
+| Doc title — frontmatter wins             | When YAML frontmatter carries a `title`, it appears as the markdown's `# Title` and as `result_section.title` (root, `level=0`)                          |
+| Doc title — author present               | Frontmatter `author` renders as `*by Author*` in the markdown and on the doc-root's `content` field                                                       |
+| Doc title — filename fallback            | No frontmatter title → markdown leads with `# <filename-stem>` and the doc-root carries the same                                                          |
 | `/api/generate/summary` first event      | Carries the server-assigned `job_id` so the frontend can wire reconnect/cancel; subsequent events omit it (covered by `TestJobEndpoints::test_summary_first_event_carries_job_id`) |
 | `/api/jobs/{id}/events` replay           | Reconnecting after a job has finished replays the same status sequence; first replayed event still carries `job_id` |
 | `/api/jobs/{id}/events` 404              | Unknown / TTL-evicted job returns 404 — frontend uses this to drop its localStorage entry                           |

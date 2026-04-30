@@ -19,6 +19,7 @@ Tests for AI-powered quiz generation, including single-pass and map-only chunkin
 | Model params             | `model_params` dict is forwarded to the AI client unchanged                                                                              |
 | Output format            | Each section quiz is prefixed with its title as a heading                                                                                |
 | Summary as input         | Accepts previously generated summaries as section content                                                                                |
+| Per-section error message | When a section fails, the SSE event surfaces the exception type *and* the section title — same shape as the summarizer                  |
 | `result_sections` output | Final 'complete' update carries flat per-section list with raw AI content, levels preserved, error sentinel for failed sections          |
 
 ## 🧪 Test Cases (Edge Cases)

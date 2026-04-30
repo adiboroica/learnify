@@ -18,6 +18,7 @@ Tests for AI-powered summarization, including single-pass and map-reduce flows.
 | Prompt pass-through      | Provided prompt is forwarded to the AI client as system prompt                                                                           |
 | Model params             | `model_params` dict is forwarded to the AI client unchanged                                                                              |
 | Output format            | Each section summary is prefixed with its title as a heading                                                                             |
+| Per-section error message | When a section fails, the SSE event surfaces the exception type *and* the section title (regression for the opaque `could not convert string to float: ''` complaint where every section reported the same cryptic line) |
 | `result_sections` output | Final 'complete' update carries flat per-section list with raw AI content, levels preserved, error sentinel for failed sections          |
 
 ## 🧪 Test Cases (Edge Cases)

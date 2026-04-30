@@ -53,8 +53,8 @@ Setting `NEXT_PUBLIC_API_URL` in `frontend.environment` after the image is built
 | Home              | `/`                   | Landing page with overview and navigation                                                  |
 | Extract Content   | `/extract/content`    | Upload a document, download the parsed structure as a nested JSON tree                     |
 | Extract Images    | `/extract/images`     | Upload a document, extract all images as a ZIP archive                                     |
-| Generate Summary  | `/generate/summary`   | Upload a document, generate summaries (download as Markdown or as a nested JSON tree)      |
-| Generate Quizzes  | `/generate/quizzes`   | Upload a document, generate quizzes (download as Markdown or as a nested JSON tree)        |
+| Generate Summary  | `/generate/summary`   | Upload a document, generate summaries (Markdown or doc-title-rooted JSON download); cancel mid-run, refresh-safe via persisted job id |
+| Generate Quizzes  | `/generate/quizzes`   | Upload a document, generate quizzes (Markdown or doc-title-rooted JSON download); cancel mid-run, refresh-safe via persisted job id   |
 
 ## 🏗️ Component Organization
 
@@ -66,6 +66,11 @@ Setting `NEXT_PUBLIC_API_URL` in `frontend.environment` after the image is built
 
 ## 📂 Sub-Module Documentation
 
+- [`src/app/README.md`](src/app/README.md) — App Router pages and the cancel/refresh contract for the generate flows.
+- [`src/components/README.md`](src/components/README.md) — shared business components (uploader, panels, progress bar, result viewer).
+- [`src/components/ui/README.md`](src/components/ui/README.md) — shadcn/ui primitives only; no business logic.
+- [`src/hooks/README.md`](src/hooks/README.md) — `useAppInfo` and `useGenerationJob` (cold start + reconnect + cancel).
+- [`src/lib/README.md`](src/lib/README.md) — framework-agnostic API client, SSE parser, wire types, download helpers.
 - [`tests/unit/README.md`](tests/unit/README.md) — Vitest unit-test inventory (components, hooks, lib helpers).
 - [`tests/architecture/README.md`](tests/architecture/README.md) — `dependency-cruiser` module-level rules and statement-level layer rules.
 
