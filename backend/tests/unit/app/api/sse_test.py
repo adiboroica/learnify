@@ -40,7 +40,7 @@ class TestSseGenerator:
 
     @pytest.mark.asyncio
     async def test_excludes_none_fields(self):
-        # current, total, result, result_sections are None on a started event.
+        # current, total, result, result_section are None on a started event.
         updates = [ProgressUpdate(status="started", message="go")]
         async for chunk in sse_generator(_async_iter(updates)):
             payload = chunk[len("data: "): -2]
@@ -48,28 +48,35 @@ class TestSseGenerator:
             assert "current" not in parsed
             assert "total" not in parsed
             assert "result" not in parsed
-            assert "result_sections" not in parsed
+            assert "result_section" not in parsed
 
     @pytest.mark.asyncio
-    async def test_complete_event_includes_result_sections(self):
-        rs = ResultSection(level=1, title="Ch1", content="summary")
+    async def test_complete_event_includes_result_section(self):
+        rs = ResultSection(
+            level=0,
+            title="Doc",
+            content="",
+            children=[ResultSection(level=1, title="Ch1", content="summary")],
+        )
         updates = [
             ProgressUpdate(
                 status="complete",
                 message="done",
                 current=1,
                 total=1,
-                result="## 1️⃣ Ch1\n\nsummary",
-                result_sections=[rs],
+                result="# Doc\n\n## 1️⃣ Ch1\n\nsummary",
+                result_section=rs,
             )
         ]
         async for chunk in sse_generator(_async_iter(updates)):
             payload = chunk[len("data: "): -2]
             parsed = json.loads(payload)
             assert parsed["status"] == "complete"
-            assert parsed["result"].startswith("## 1️⃣ Ch1")
-            assert parsed["result_sections"][0]["title"] == "Ch1"
-            assert parsed["result_sections"][0]["children"] == []
+            assert parsed["result"].startswith("# Doc")
+            # Single object, not a list.
+            assert isinstance(parsed["result_section"], dict)
+            assert parsed["result_section"]["title"] == "Doc"
+            assert parsed["result_section"]["children"][0]["title"] == "Ch1"
 
     @pytest.mark.asyncio
     async def test_empty_iterator_yields_nothing(self):

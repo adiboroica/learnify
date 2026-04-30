@@ -43,14 +43,16 @@ Learnify takes documents (PDF, EPUB, MOBI, Markdown) and turns them into structu
 
 All endpoints are served by the backend at `http://localhost:8080`.
 
-| Method | Endpoint                  | Description                                                       |
-| ------ | ------------------------- | ----------------------------------------------------------------- |
-| `POST` | `/api/extract/content`    | Upload a document and get structured JSON (metadata + sections)   |
-| `POST` | `/api/extract/images`     | Extract all images from a document as a ZIP archive               |
-| `POST` | `/api/generate/summary`   | Upload a document and summarize it (SSE stream with progress)     |
-| `POST` | `/api/generate/quizzes`   | Upload a document and generate quizzes (SSE stream with progress) |
-| `GET`  | `/api/info`               | Supported file types per feature                                  |
-| `GET`  | `/api/health`             | Health check                                                      |
+| Method | Endpoint                       | Description                                                                                        |
+| ------ | ------------------------------ | -------------------------------------------------------------------------------------------------- |
+| `POST` | `/api/extract/content`         | Upload a document and get structured JSON (metadata + sections)                                    |
+| `POST` | `/api/extract/images`          | Extract all images from a document as a ZIP archive                                                |
+| `POST` | `/api/generate/summary`        | Upload a document and summarize it (SSE stream with progress; first event carries `job_id`)        |
+| `POST` | `/api/generate/quizzes`        | Upload a document and generate quizzes (SSE stream with progress; first event carries `job_id`)    |
+| `GET`  | `/api/jobs/{job_id}/events`    | Reconnect to an in-flight (or recently finished) job's SSE stream — replays buffered events first  |
+| `POST` | `/api/jobs/{job_id}/cancel`    | Request cancellation of an in-flight job; the cancelled event with partial result flows over SSE   |
+| `GET`  | `/api/info`                    | Supported file types per feature                                                                   |
+| `GET`  | `/api/health`                  | Health check                                                                                       |
 
 ## ⚙️ Environment Variables
 

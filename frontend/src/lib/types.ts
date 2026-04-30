@@ -37,12 +37,25 @@ export interface ResultSection {
 }
 
 export interface ProgressUpdate {
-  status: "started" | "processing" | "chunking" | "reducing" | "complete" | "error";
+  status:
+    | "started"
+    | "processing"
+    | "chunking"
+    | "reducing"
+    | "complete"
+    | "cancelled"
+    | "error";
   message: string;
   current?: number;
   total?: number;
+  /** Server-assigned id, present on the first event of a run so the client
+   *  can wire reconnect/cancel. */
+  job_id?: string;
   result?: string;
-  result_sections?: ResultSection[];
+  /** Doc-title-rooted result tree. Present on `complete` and (with
+   *  partial content) `cancelled`. The root carries the document title;
+   *  the chapters live in its `children`. */
+  result_section?: ResultSection;
 }
 
 /** Available AI models. */

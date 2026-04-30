@@ -6,9 +6,14 @@ import type { ResultSection } from "@/lib/types";
 
 const SAMPLE_RESULT = "## 1️⃣ Chapter 1\n\nSummary text.";
 
-const SAMPLE_SECTIONS: ResultSection[] = [
-  { level: 1, title: "Chapter 1", content: "Summary text.", children: [] },
-];
+const SAMPLE_SECTION: ResultSection = {
+  level: 0,
+  title: "Doc Title",
+  content: "*by Author*",
+  children: [
+    { level: 1, title: "Chapter 1", content: "Summary text.", children: [] },
+  ],
+};
 
 describe("ResultViewer", () => {
   let createdObjectUrl = "";
@@ -48,26 +53,18 @@ describe("ResultViewer", () => {
     expect(screen.getByText("as Markdown")).toBeDefined();
   });
 
-  it("does not show 'as JSON' when resultSections is missing", () => {
+  it("does not show 'as JSON' when resultSection is missing", () => {
     render(<ResultViewer result={SAMPLE_RESULT} baseFilename="x_summary" />);
     fireEvent.click(screen.getByRole("button", { name: /Download/i }));
     expect(screen.queryByText("as JSON")).toBeNull();
   });
 
-  it("does not show 'as JSON' when resultSections is empty", () => {
-    render(
-      <ResultViewer result={SAMPLE_RESULT} baseFilename="x_summary" resultSections={[]} />,
-    );
-    fireEvent.click(screen.getByRole("button", { name: /Download/i }));
-    expect(screen.queryByText("as JSON")).toBeNull();
-  });
-
-  it("shows 'as JSON' when resultSections has items", () => {
+  it("shows 'as JSON' when resultSection is present", () => {
     render(
       <ResultViewer
         result={SAMPLE_RESULT}
         baseFilename="x_summary"
-        resultSections={SAMPLE_SECTIONS}
+        resultSection={SAMPLE_SECTION}
       />,
     );
     fireEvent.click(screen.getByRole("button", { name: /Download/i }));
@@ -79,7 +76,7 @@ describe("ResultViewer", () => {
       <ResultViewer
         result={SAMPLE_RESULT}
         baseFilename="x_summary"
-        resultSections={SAMPLE_SECTIONS}
+        resultSection={SAMPLE_SECTION}
       />,
     );
     fireEvent.click(screen.getByRole("button", { name: /Download/i }));
@@ -92,7 +89,7 @@ describe("ResultViewer", () => {
       <ResultViewer
         result={SAMPLE_RESULT}
         baseFilename="x_summary"
-        resultSections={SAMPLE_SECTIONS}
+        resultSection={SAMPLE_SECTION}
       />,
     );
     fireEvent.click(screen.getByRole("button", { name: /Download/i }));

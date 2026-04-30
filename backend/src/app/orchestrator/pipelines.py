@@ -3,7 +3,8 @@
 import asyncio
 import os
 import tempfile
-from typing import Any, AsyncGenerator, Dict
+from pathlib import Path
+from typing import Any, AsyncGenerator, Dict, List, Optional
 
 from tools.file_processor import get_extractor
 from tools.image_extractor import extract_images as extract_images_tool
@@ -18,7 +19,48 @@ from app.orchestrator.converters import (
     tool_result_sections_to_api,
 )
 from app.schemas.extract import ExtractResponse
-from app.schemas.common import ProgressUpdate
+from app.schemas.common import ProgressUpdate, ResultSection
+
+
+def _doc_title(metadata_title: Optional[str], filename: str) -> str:
+    """Pick the best title for the document. Falls back to the filename
+    stem when the document's metadata didn't carry a title."""
+    title = (metadata_title or "").strip()
+    return title or Path(filename).stem
+
+
+def _author_line(author: Optional[str]) -> str:
+    a = (author or "").strip()
+    return f"*by {a}*" if a else ""
+
+
+def _prefix_with_title(markdown: str, title: str, author: Optional[str]) -> str:
+    """Add a `# Title` heading (and optional `*by Author*`) to the top of
+    a result markdown blob."""
+    parts = [f"# {title}"]
+    line = _author_line(author)
+    if line:
+        parts.append(line)
+    parts.append(markdown)
+    return "\n\n".join(parts)
+
+
+def _wrap_in_doc_root(
+    sections: List[ResultSection], title: str, author: Optional[str]
+) -> ResultSection:
+    """Wrap the per-chapter result tree in a single `level=0` doc-title
+    root so the JSON download mirrors the markdown's leading title.
+
+    Returns a single ResultSection because there's always exactly one
+    root per document — surrounding it in a list-of-one would just be
+    redundant noise in the wire format.
+    """
+    return ResultSection(
+        level=0,
+        title=title,
+        content=_author_line(author),
+        children=sections,
+    )
 
 
 def extract_document(
@@ -72,6 +114,9 @@ async def summarize_document(
             include_images=include_images,
             image_dpi=image_dpi,
         )
+        metadata = extractor.get_metadata()
+        doc_title = _doc_title(metadata.title, filename)
+        author = metadata.author
 
         ai_sections = file_sections_to_ai_input(sections)
 
@@ -90,17 +135,23 @@ async def summarize_document(
         )
 
         async for update in summarize_sections(request):
+            api_result = update.result
+            api_section: Optional[ResultSection] = None
+            if update.result_sections is not None:
+                api_section = _wrap_in_doc_root(
+                    tool_result_sections_to_api(update.result_sections),
+                    doc_title,
+                    author,
+                ) if update.status in ("complete", "cancelled") else None
+            if update.status in ("complete", "cancelled") and api_result is not None:
+                api_result = _prefix_with_title(api_result, doc_title, author)
             yield ProgressUpdate(
                 status=update.status,
                 message=update.message,
                 current=update.current,
                 total=update.total,
-                result=update.result,
-                result_sections=(
-                    tool_result_sections_to_api(update.result_sections)
-                    if update.result_sections is not None
-                    else None
-                ),
+                result=api_result,
+                result_section=api_section,
             )
     finally:
         os.unlink(file_path)
@@ -129,6 +180,9 @@ async def generate_quiz(
             include_images=include_images,
             image_dpi=image_dpi,
         )
+        metadata = extractor.get_metadata()
+        doc_title = _doc_title(metadata.title, filename)
+        author = metadata.author
 
         ai_sections = file_sections_to_ai_input(sections)
 
@@ -147,17 +201,23 @@ async def generate_quiz(
         )
 
         async for update in generate_quizzes(request):
+            api_result = update.result
+            api_section: Optional[ResultSection] = None
+            if update.result_sections is not None:
+                api_section = _wrap_in_doc_root(
+                    tool_result_sections_to_api(update.result_sections),
+                    doc_title,
+                    author,
+                ) if update.status in ("complete", "cancelled") else None
+            if update.status in ("complete", "cancelled") and api_result is not None:
+                api_result = _prefix_with_title(api_result, doc_title, author)
             yield ProgressUpdate(
                 status=update.status,
                 message=update.message,
                 current=update.current,
                 total=update.total,
-                result=update.result,
-                result_sections=(
-                    tool_result_sections_to_api(update.result_sections)
-                    if update.result_sections is not None
-                    else None
-                ),
+                result=api_result,
+                result_section=api_section,
             )
     finally:
         os.unlink(file_path)

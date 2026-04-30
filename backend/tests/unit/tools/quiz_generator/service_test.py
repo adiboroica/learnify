@@ -1,5 +1,7 @@
 """Unit tests for the quiz generator service."""
 
+import asyncio
+
 import pytest
 from unittest.mock import patch, MagicMock
 
@@ -281,6 +283,89 @@ class TestErrorHandling:
 
         complete = [u for u in updates if u.status == "complete"][0]
         assert complete.result == ""
+
+    @pytest.mark.asyncio
+    @patch("tools.quiz_generator.service.create_provider")
+    @patch("tools.quiz_generator.service.needs_chunking", return_value=False)
+    async def test_cancellation_yields_partial_result_event(
+        self, mock_needs, mock_create
+    ):
+        # Mirror of the summarizer cancellation test — partial result_sections
+        # must survive a mid-flight cancel.
+        mock_provider = MagicMock()
+        seen_calls = 0
+
+        def slow_generate(*args, **kwargs):
+            nonlocal seen_calls
+            seen_calls += 1
+            if seen_calls == 1:
+                return "Quiz for section 1"
+            import time as _time
+            _time.sleep(5)
+            return "never"
+
+        mock_provider.generate.side_effect = slow_generate
+        mock_create.return_value = mock_provider
+
+        sections = [
+            _make_section(title="Ch1"),
+            _make_section(title="Ch2"),
+            _make_section(title="Ch3"),
+        ]
+        request = _make_request(sections=sections)
+
+        events: list[ProgressUpdate] = []
+
+        async def consume():
+            async for event in generate_quizzes(request):
+                events.append(event)
+
+        task = asyncio.create_task(consume())
+        for _ in range(200):
+            if any(
+                e.status == "processing" and "section 2" in e.message
+                for e in events
+            ):
+                break
+            await asyncio.sleep(0.02)
+
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+        cancelled = [e for e in events if e.status == "cancelled"]
+        assert len(cancelled) == 1
+        assert cancelled[0].current == 1
+        assert cancelled[0].total == 3
+        assert "Quiz for section 1" in cancelled[0].result
+        assert len(cancelled[0].result_sections) == 1
+
+    @pytest.mark.asyncio
+    @patch("tools.quiz_generator.service.create_provider")
+    @patch("tools.quiz_generator.service.needs_chunking", return_value=False)
+    async def test_per_section_error_message_includes_type_and_title(
+        self, mock_needs, mock_create
+    ):
+        # Mirrors the summarizer regression — when a section fails, the SSE
+        # message must surface the exception type and the section title.
+        mock_provider = MagicMock()
+        mock_provider.generate.side_effect = ValueError(
+            "could not convert string to float: ''"
+        )
+        mock_create.return_value = mock_provider
+
+        request = _make_request(sections=[_make_section(title="Networking Basics")])
+        updates = await _collect_updates(request)
+
+        error_messages = [
+            u.message for u in updates
+            if u.status == "processing" and u.message.startswith("Error")
+        ]
+        assert len(error_messages) == 1
+        msg = error_messages[0]
+        assert "ValueError" in msg
+        assert "Networking Basics" in msg
+        assert "could not convert string to float" in msg
 
 
 # ============================================================================

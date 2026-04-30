@@ -36,6 +36,43 @@ class TestUpdateFromHeaders:
         rl.update_from_headers("gpt-5.4", {})
         assert rl.get_remaining_tokens("gpt-5.4") is None
 
+    def test_swallows_parse_errors_for_ms_reset(self):
+        # Regression: OpenAI emits `100ms` for sub-second resets. The
+        # original char-by-char parser blew up on the trailing `s` after
+        # `m` consumed the digits. The successful AI response that
+        # produced these headers must not be lost — bookkeeping is
+        # advisory.
+        rl = RateLimiter()
+        rl.update_from_headers("gpt-5.4", {
+            "x-ratelimit-remaining-tokens": "50000",
+            "x-ratelimit-limit-tokens": "200000",
+            "x-ratelimit-reset-tokens": "100ms",
+        })
+        # The new parser handles `100ms` directly — remaining tokens
+        # are recorded as expected.
+        assert rl.get_remaining_tokens("gpt-5.4") == 50000
+
+    def test_swallows_int_parse_errors(self):
+        # If a provider ever sends a non-numeric `remaining-tokens`
+        # (a future regression / unknown-state sentinel), bookkeeping
+        # silently drops it rather than killing the in-flight call.
+        rl = RateLimiter()
+        rl.update_from_headers("gpt-5.4", {
+            "x-ratelimit-remaining-tokens": "unknown",
+            "x-ratelimit-limit-tokens": "200000",
+        })
+        assert rl.get_remaining_tokens("gpt-5.4") is None
+
+    def test_swallows_unknown_duration_format(self):
+        # Garbage reset value must not propagate.
+        rl = RateLimiter()
+        rl.update_from_headers("gpt-5.4", {
+            "x-ratelimit-remaining-tokens": "50000",
+            "x-ratelimit-limit-tokens": "200000",
+            "x-ratelimit-reset-tokens": "completely-unrecognised",
+        })
+        assert rl.get_remaining_tokens("gpt-5.4") == 50000
+
 
 class TestShouldThrottle:
     def test_no_state_no_throttle(self):
@@ -148,3 +185,41 @@ class TestParseResetTime:
         rl = RateLimiter()
         result = rl._parse_reset_time("2026-04-06T12:00:00Z")
         assert result > 0  # Valid timestamp
+
+    def test_duration_milliseconds(self):
+        # Regression for the `100ms`-blows-up bug. OpenAI emits ms-resolution
+        # resets when only a small slice of TPM has been consumed.
+        rl = RateLimiter()
+        result = rl._parse_reset_time("100ms")
+        assert abs(result - (time.time() + 0.1)) < 1
+
+    def test_duration_fractional_seconds(self):
+        # OpenAI also emits decimals like `7.91s`.
+        rl = RateLimiter()
+        result = rl._parse_reset_time("7.91s")
+        assert abs(result - (time.time() + 7.91)) < 1
+
+    def test_duration_combined_h_m_s(self):
+        rl = RateLimiter()
+        result = rl._parse_reset_time("1h2m3s")
+        assert abs(result - (time.time() + 3723)) < 2
+
+    def test_duration_microseconds_collapse_to_zero(self):
+        # Sub-millisecond units are accepted but contribute zero — we don't
+        # need that resolution and clamping avoids float-precision noise.
+        rl = RateLimiter()
+        for value in ("500us", "500µs", "10ns"):
+            result = rl._parse_reset_time(value)
+            assert abs(result - time.time()) < 1, value
+
+    def test_duration_garbage_falls_back(self):
+        # Unrecognised duration → conservative 1-second fallback. Never raises.
+        rl = RateLimiter()
+        result = rl._parse_reset_time("nonsense")
+        assert abs(result - (time.time() + 1.0)) < 1
+
+    def test_iso_8601_garbage_falls_back(self):
+        # Malformed ISO date → same conservative fallback.
+        rl = RateLimiter()
+        result = rl._parse_reset_time("2026-99-99T99:99:99Z")
+        assert abs(result - (time.time() + 1.0)) < 1

@@ -23,6 +23,10 @@ Tests the API endpoints end-to-end using HTTP requests against the running FastA
 | Depth-2 splitting                        | `max_depth=2` splits chapters and sub-chapters; deeper headings collapse into the leaf                              |
 | `/api/generate/summary`                  | SSE stream — final `complete` event includes both `result` (markdown) and nested `result_sections`                  |
 | `/api/generate/quizzes`                  | SSE stream — final `complete` event includes both `result` (markdown) and nested `result_sections`                  |
+| `/api/generate/summary` first event      | Carries the server-assigned `job_id` so the frontend can wire reconnect/cancel; subsequent events omit it (covered by `TestJobEndpoints::test_summary_first_event_carries_job_id`) |
+| `/api/jobs/{id}/events` replay           | Reconnecting after a job has finished replays the same status sequence; first replayed event still carries `job_id` |
+| `/api/jobs/{id}/events` 404              | Unknown / TTL-evicted job returns 404 — frontend uses this to drop its localStorage entry                           |
+| `/api/jobs/{id}/cancel` 404              | Unknown / already-finished job returns 404 with a clear message                                                     |
 | `/api/extract/images`                    | Upload a PDF/EPUB/MOBI; ZIP response with extracted images                                                          |
 
 ## 🧪 Test Cases (Edge Cases)

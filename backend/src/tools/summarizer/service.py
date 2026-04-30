@@ -1,12 +1,15 @@
 """Summarizer service — business logic for AI-powered summarization."""
 
 import asyncio
+import logging
 from typing import AsyncGenerator, List
 
 from libs.ai_client import create_provider
 from libs.ai_chunking import format_ai_response, needs_chunking, chunk_content
 from libs.markdown_formatter import format_section_title
 from tools.summarizer.models import SummarizeRequest, ProgressUpdate, SectionResult
+
+logger = logging.getLogger(__name__)
 
 # Default prompt for the reduce phase (combining partial summaries)
 COMBINE_PROMPT = """You are a skilled summarizer that combines partial summaries into a cohesive whole.
@@ -105,9 +108,16 @@ async def summarize_sections(
                 )
 
             except Exception as e:
+                logger.exception(
+                    "Failed to summarize section %d/%d (%r)",
+                    i, total, section.title,
+                )
                 yield ProgressUpdate(
                     status="processing",
-                    message=f"Error summarizing section {i}: {str(e)}",
+                    message=(
+                        f"Error summarizing section {i} ({section.title!r}): "
+                        f"{type(e).__name__}: {e}"
+                    ),
                     current=i,
                     total=total,
                 )
@@ -133,6 +143,23 @@ async def summarize_sections(
             result=final_result,
             result_sections=result_sections,
         )
+
+    except asyncio.CancelledError:
+        # Cooperative cancellation. Hand back whatever sections finished
+        # before the cancel arrived so the user keeps the AI work that was
+        # already paid for. Re-raise so the surrounding task is properly
+        # cancelled (Python idiom — catching CancelledError without re-
+        # raising hides cancellation from the event loop).
+        done = len(result_sections)
+        yield ProgressUpdate(
+            status="cancelled",
+            message=f"Cancelled at section {done}/{total}",
+            current=done,
+            total=total,
+            result="\n\n".join(summaries),
+            result_sections=result_sections,
+        )
+        raise
 
     except Exception as e:
         yield ProgressUpdate(

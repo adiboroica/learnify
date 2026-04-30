@@ -61,7 +61,7 @@ Setting `NEXT_PUBLIC_API_URL` in `frontend.environment` after the image is built
 - **`src/components/`** — shared business components (file upload, extraction settings panel, AI model settings panel, download book button, progress bar, result viewer).
 - **`src/components/ui/`** — shadcn/ui primitives only. No business logic.
 - **`src/lib/`** — non-component modules: API client, SSE parser, download helpers, types, and the `cn()` className helper used by shadcn/ui.
-- **`src/hooks/`** — React hooks. Imports only from `src/lib/`.
+- **`src/hooks/`** — React hooks. Imports only from `src/lib/`. `useGenerationJob` owns the lifecycle of an AI generation (cold start, refresh-survival via localStorage, cancel).
 - **Page-local `prompts/`** — each generate page (`generate/summary/`, `generate/quizzes/`) keeps its own `prompts.ts` next to `prompts/*.md` template files. Not in `lib/`.
 
 ## 📂 Sub-Module Documentation

@@ -1,12 +1,15 @@
 """Quiz generator service — business logic for AI-powered quiz generation."""
 
 import asyncio
+import logging
 from typing import AsyncGenerator, List
 
 from libs.ai_client import create_provider
 from libs.ai_chunking import format_ai_response, needs_chunking, chunk_content
 from libs.markdown_formatter import format_section_title
 from tools.quiz_generator.models import QuizRequest, ProgressUpdate, SectionResult
+
+logger = logging.getLogger(__name__)
 
 
 async def generate_quizzes(
@@ -79,9 +82,16 @@ async def generate_quizzes(
                 )
 
             except Exception as e:
+                logger.exception(
+                    "Failed to generate quiz for section %d/%d (%r)",
+                    i, total, section.title,
+                )
                 yield ProgressUpdate(
                     status="processing",
-                    message=f"Error generating quiz for section {i}: {str(e)}",
+                    message=(
+                        f"Error generating quiz for section {i} ({section.title!r}): "
+                        f"{type(e).__name__}: {e}"
+                    ),
                     current=i,
                     total=total,
                 )
@@ -107,6 +117,21 @@ async def generate_quizzes(
             result=final_result,
             result_sections=result_sections,
         )
+
+    except asyncio.CancelledError:
+        # Cooperative cancellation. Surface the sections that finished
+        # before the cancel landed so the user keeps the AI work already
+        # paid for. Re-raise to preserve cancellation semantics.
+        done = len(result_sections)
+        yield ProgressUpdate(
+            status="cancelled",
+            message=f"Cancelled at section {done}/{total}",
+            current=done,
+            total=total,
+            result="\n\n".join(quizzes),
+            result_sections=result_sections,
+        )
+        raise
 
     except Exception as e:
         yield ProgressUpdate(

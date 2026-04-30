@@ -26,13 +26,14 @@ Two parallel forms are produced:
 
 Progress updates are yielded during processing. Each update includes `current` and `total` counters (e.g., 3/12) so the caller can track exactly where processing stands.
 
-| Status       | Description                                    |
-| ------------ | ---------------------------------------------- |
-| `started`    | Processing begins, reports total section count |
-| `processing` | Current section being processed (e.g., 3/12)  |
-| `chunking`   | Section was split into chunks                  |
-| `complete`   | Final result ready                             |
-| `error`      | Something went wrong                           |
+| Status       | Description                                                                                  |
+| ------------ | -------------------------------------------------------------------------------------------- |
+| `started`    | Processing begins, reports total section count                                               |
+| `processing` | Current section being processed (e.g., 3/12)                                                 |
+| `chunking`   | Section was split into chunks                                                                |
+| `complete`   | Full result ready                                                                            |
+| `cancelled`  | Run cancelled by the user; `result` + `result_sections` carry whatever sections had finished |
+| `error`      | Something went wrong                                                                         |
 
 ## 🏗️ Design
 

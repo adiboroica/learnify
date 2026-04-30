@@ -21,6 +21,7 @@ Tests for data conversion between tools and pipeline composition.
 | Progress forwarding         | Progress updates from tools are yielded through to the API layer                                                                                                  |
 | Tree builder                | `build_tree` builds a forest from a flat list of items with a `level` attribute (handles empty input, single item, level jumps, multiple roots, deep nesting)     |
 | Flat → nested conversion    | `file_sections_to_response` and `tool_result_sections_to_api` produce nested trees with `children` populated from level hierarchy                                 |
+| `JobStore` lifecycle        | Subscribers receive replayed buffered events; multiple subscribers each get the full sequence; unsubscribing one doesn't disturb the others; cancel marks status, in-flight unknown-job cancel returns False, already-terminal cancel returns False; runtime exceptions bubble to a synthesized `error` event with type name; TTL sweeper drops finished jobs only when no subscribers attached |
 
 ## 🧪 Test Cases (Edge Cases)
 

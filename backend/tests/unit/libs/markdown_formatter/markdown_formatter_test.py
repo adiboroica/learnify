@@ -77,3 +77,15 @@ class TestShiftHeadings:
         result = shift_headings(text, 1)
         assert "Some text with # in it" in result
         assert "## Real Heading" in result
+
+    def test_negative_offset_shifts_up(self):
+        # The auto-normalize path in format_ai_response can produce a
+        # negative offset when the AI overshoots — the shift must work.
+        result = shift_headings("### Foo\n\n#### Bar", -1)
+        assert result == "## Foo\n\n### Bar"
+
+    def test_negative_offset_clamps_floor_at_h1(self):
+        # A large negative shift must never produce zero-hash "headings"
+        # — that would silently corrupt the markdown body.
+        result = shift_headings("## Foo\n\n# Bar", -5)
+        assert result == "# Foo\n\n# Bar"

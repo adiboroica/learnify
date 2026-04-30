@@ -107,4 +107,59 @@ describe("ProcessingPanel", () => {
       expect(screen.getByText(/1 section failed to generate quizzes/i)).toBeDefined();
     });
   });
+
+  describe("cancelled banner", () => {
+    it("renders the cancelled message after the run is over", () => {
+      render(
+        <ProcessingPanel
+          {...baseProps}
+          isProcessing={false}
+          progress={{
+            status: "cancelled",
+            message: "Cancelled at section 3/10",
+            current: 3,
+            total: 10,
+            result: "partial markdown",
+          }}
+        />,
+      );
+      expect(screen.getByText(/Cancelled at section 3\/10/i)).toBeDefined();
+      expect(screen.getByText(/partial result below/i)).toBeDefined();
+    });
+
+    it("suppresses the section-errors banner when cancelled (cancellation message owns the panel)", () => {
+      // Section-errors that piled up before cancel shouldn't double-render
+      // alongside the cancelled banner.
+      render(
+        <ProcessingPanel
+          {...baseProps}
+          isProcessing={false}
+          progress={{
+            status: "cancelled",
+            message: "Cancelled at section 2/5",
+            result: "partial",
+          }}
+          sectionErrors={["Error summarizing section 1: boom"]}
+        />,
+      );
+      expect(screen.getByText(/Cancelled at section 2\/5/i)).toBeDefined();
+      expect(screen.queryByText(/section failed to summarize/i)).toBeNull();
+    });
+
+    it("omits the partial-result tail if no result is attached", () => {
+      // Edge case: cancel before any section finished.
+      render(
+        <ProcessingPanel
+          {...baseProps}
+          isProcessing={false}
+          progress={{
+            status: "cancelled",
+            message: "Cancelled before any progress",
+          }}
+        />,
+      );
+      expect(screen.getByText(/Cancelled before any progress/i)).toBeDefined();
+      expect(screen.queryByText(/partial result below/i)).toBeNull();
+    });
+  });
 });

@@ -26,7 +26,7 @@ _Example:_
 ## Style & Formatting
 
 - Provide the quiz as **plain Markdown** (**without enclosing it in a code block**).
-- Use `#` headings for any sub-sections you create.
+- For any sub-sections you create, use a single `#` for the top level, `##` for the next level, `###` for the level below that, and so on. Always start at `#` (one hash).
 
 ---
 

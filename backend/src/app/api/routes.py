@@ -2,17 +2,44 @@
 
 import asyncio
 import json
+from typing import AsyncGenerator
 
 from fastapi import APIRouter, File, Form, UploadFile, HTTPException
 from fastapi.responses import Response
 
 from app.api.sse import create_sse_response
-from app.orchestrator import extract_document, summarize_document, generate_quiz, extract_images
+from app.orchestrator import (
+    extract_document,
+    summarize_document,
+    generate_quiz,
+    extract_images,
+    job_store,
+)
+from app.orchestrator.jobs import Job, TERMINAL_STATUSES
+from app.schemas.common import ProgressUpdate
 from app.schemas.extract import ExtractResponse
 from tools.file_processor import get_supported_extensions as fp_extensions
 from tools.image_extractor import get_supported_extensions as ie_extensions
 
 router = APIRouter(prefix="/api")
+
+
+async def _subscribe(job: Job) -> AsyncGenerator[ProgressUpdate, None]:
+    """Per-request subscriber generator.
+
+    Receives buffered + live events from the JobStore and exits when a
+    terminal-status event arrives. The `finally` clause unsubscribes so a
+    client disconnect doesn't leak the queue.
+    """
+    queue = job_store.subscribe(job)
+    try:
+        while True:
+            event = await queue.get()
+            yield event
+            if event.status in TERMINAL_STATUSES:
+                return
+    finally:
+        job_store.unsubscribe(job, queue)
 
 # Input bounds — kept here (not in schemas) because Form() does not accept
 # Pydantic Field constraints. Mirror these in any future schema.
@@ -140,7 +167,7 @@ async def generate_summary(
         raise HTTPException(status_code=400, detail="model_params must be valid JSON")
 
     try:
-        updates = summarize_document(
+        generator = summarize_document(
             file_bytes=file_bytes,
             filename=file.filename,
             model=model,
@@ -150,7 +177,8 @@ async def generate_summary(
             image_dpi=image_dpi,
             model_params=params,
         )
-        return create_sse_response(updates)
+        job = job_store.create(kind="summary", generator=generator)
+        return create_sse_response(_subscribe(job))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -178,7 +206,7 @@ async def generate_quizzes(
         raise HTTPException(status_code=400, detail="model_params must be valid JSON")
 
     try:
-        updates = generate_quiz(
+        generator = generate_quiz(
             file_bytes=file_bytes,
             filename=file.filename,
             model=model,
@@ -188,9 +216,37 @@ async def generate_quizzes(
             image_dpi=image_dpi,
             model_params=params,
         )
-        return create_sse_response(updates)
+        job = job_store.create(kind="quizzes", generator=generator)
+        return create_sse_response(_subscribe(job))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.get("/jobs/{job_id}/events")
+async def job_events(job_id: str):
+    """Reconnect to an in-flight (or recently finished) job's event stream.
+
+    Replays everything emitted so far, then streams live events until the
+    job hits a terminal status. 404s if the job is unknown or has been
+    TTL-evicted; the frontend treats that as "fall back to clean state".
+    """
+    job = job_store.get(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found or expired")
+    return create_sse_response(_subscribe(job))
+
+
+@router.post("/jobs/{job_id}/cancel")
+async def cancel_job(job_id: str):
+    """Request cancellation of an in-flight job. The cancelled event with
+    partial result is delivered through the existing SSE stream — there
+    is no separate response payload."""
+    if not job_store.cancel(job_id):
+        raise HTTPException(
+            status_code=404,
+            detail="Job not found, expired, or already finished",
+        )
+    return {"status": "cancelling"}
 
 
 @router.post("/extract/images")

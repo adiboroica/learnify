@@ -31,3 +31,4 @@ Tests for AI-powered summarization, including single-pass and map-reduce flows.
 | AI call fails for all sections        | All sections report errors, no crash                     |
 | Single section                        | No reduce phase needed, works like single-pass           |
 | Very large section (many chunks)      | Map phase handles all chunks, reduce combines them all   |
+| Cancellation mid-flight               | Generator yields a final `cancelled` event with `current=N`, `total=M`, and the partial `result` + `result_sections` that finished before the cancel landed; CancelledError re-raises so surrounding tasks are properly cancelled |

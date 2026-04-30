@@ -38,7 +38,7 @@ class SectionResult:
 class ProgressUpdate:
     """Progress update yielded during processing."""
 
-    status: str  # started, processing, chunking, complete, error
+    status: str  # started, processing, chunking, complete, cancelled, error
     message: str
     current: int | None = None
     total: int | None = None

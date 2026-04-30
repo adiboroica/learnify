@@ -1,5 +1,7 @@
 """Unit tests for the summarizer service."""
 
+import asyncio
+
 import pytest
 from unittest.mock import patch, MagicMock
 
@@ -262,6 +264,100 @@ class TestErrorHandling:
 
         complete = [u for u in updates if u.status == "complete"][0]
         assert complete.result == ""
+
+    @pytest.mark.asyncio
+    @patch("tools.summarizer.service.create_provider")
+    @patch("tools.summarizer.service.needs_chunking", return_value=False)
+    async def test_cancellation_yields_partial_result_event(
+        self, mock_needs, mock_create
+    ):
+        # When a run is cancelled mid-flight, the generator should yield a
+        # final `cancelled` event carrying whatever sections finished —
+        # the user keeps the AI work already paid for.
+        mock_provider = MagicMock()
+        # Section 1 returns a real summary; section 2's call awaits forever
+        # so cancellation lands while it's running. asyncio.to_thread is
+        # what the service awaits, and provider.generate runs in a thread —
+        # the simplest reproducible setup is a side_effect that blocks.
+        seen_calls = 0
+
+        def slow_generate(*args, **kwargs):
+            nonlocal seen_calls
+            seen_calls += 1
+            if seen_calls == 1:
+                return "Summary of section 1"
+            # Block long enough for the cancel to land.
+            import time as _time
+            _time.sleep(5)
+            return "never"
+
+        mock_provider.generate.side_effect = slow_generate
+        mock_create.return_value = mock_provider
+
+        sections = [
+            _make_section(title="Ch1"),
+            _make_section(title="Ch2"),
+            _make_section(title="Ch3"),
+        ]
+        request = _make_request(sections=sections)
+
+        events: list[ProgressUpdate] = []
+
+        async def consume():
+            async for event in summarize_sections(request):
+                events.append(event)
+
+        task = asyncio.create_task(consume())
+        # Wait until section 1 has finished and section 2 is in flight.
+        for _ in range(200):
+            if any(
+                e.status == "processing" and "section 2" in e.message
+                for e in events
+            ):
+                break
+            await asyncio.sleep(0.02)
+
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+        # Last event must be the cancelled one with the section-1 summary
+        # captured.
+        cancelled = [e for e in events if e.status == "cancelled"]
+        assert len(cancelled) == 1
+        assert cancelled[0].current == 1   # one section finished before cancel
+        assert cancelled[0].total == 3
+        assert "Summary of section 1" in cancelled[0].result
+        assert len(cancelled[0].result_sections) == 1
+
+    @pytest.mark.asyncio
+    @patch("tools.summarizer.service.create_provider")
+    @patch("tools.summarizer.service.needs_chunking", return_value=False)
+    async def test_per_section_error_message_includes_type_and_title(
+        self, mock_needs, mock_create
+    ):
+        # Regression for the user's "could not convert string to float: ''"
+        # complaint — when a section fails, the SSE message must surface the
+        # exception type and the section title so the failure is debuggable
+        # without a server-side traceback.
+        mock_provider = MagicMock()
+        mock_provider.generate.side_effect = ValueError(
+            "could not convert string to float: ''"
+        )
+        mock_create.return_value = mock_provider
+
+        request = _make_request(sections=[_make_section(title="Networking Basics")])
+        updates = await _collect_updates(request)
+
+        error_messages = [
+            u.message for u in updates
+            if u.status == "processing" and u.message.startswith("Error")
+        ]
+        assert len(error_messages) == 1
+        msg = error_messages[0]
+        assert "ValueError" in msg
+        assert "Networking Basics" in msg
+        assert "could not convert string to float" in msg
 
 
 # ============================================================================

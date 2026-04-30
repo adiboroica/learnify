@@ -1,11 +1,24 @@
 """Main FastAPI application."""
 
 import os
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api import router
+from app.orchestrator import job_store
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Run the JobStore TTL sweeper for the app's lifetime so finished
+    jobs don't accumulate indefinitely."""
+    await job_store.start_ttl_sweeper()
+    try:
+        yield
+    finally:
+        await job_store.stop_ttl_sweeper()
 
 
 def _cors_origins() -> list[str]:
@@ -26,6 +39,7 @@ app = FastAPI(
     title="Learnify",
     description="AI-powered toolkit that transforms documents into learning materials",
     version="1.0.0",
+    lifespan=lifespan,
 )
 
 _origins = _cors_origins()

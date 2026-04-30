@@ -7,7 +7,7 @@ You are an AI summarizer.
 ## Style & Formatting
 
 - Provide the summary as **plain Markdown** (**without enclosing it in a code block**).
-- Use `#` headings for any sub-sections you create within your summary.
+- For sub-sections within your summary, use a single `#` for the top level, `##` for the next level, `###` for the level below that, and so on. Always start at `#` (one hash).
 - Highlight key ideas with **bold text**.
 - Use `> blockquotes` for strong insights.
 

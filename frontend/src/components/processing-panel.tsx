@@ -17,6 +17,9 @@ interface ProcessingPanelProps {
   sectionErrorLabel: string;
 }
 
+const isCancelled = (progress: ProgressUpdate | null) =>
+  progress?.status === "cancelled";
+
 /**
  * Loading + per-section-error feedback for the AI generation pages.
  *
@@ -54,7 +57,14 @@ export function ProcessingPanel({
         />
       )}
 
-      {!isProcessing && sectionErrors.length > 0 && (
+      {!isProcessing && isCancelled(progress) && (
+        <div className="p-4 rounded-lg bg-amber-50 text-amber-800 text-sm dark:bg-amber-950 dark:text-amber-200">
+          {progress?.message ?? "Cancelled"}
+          {progress?.result ? " — partial result below" : ""}
+        </div>
+      )}
+
+      {!isProcessing && !isCancelled(progress) && sectionErrors.length > 0 && (
         <div className="p-4 rounded-lg bg-amber-50 text-amber-800 text-sm dark:bg-amber-950 dark:text-amber-200 space-y-2">
           <p className="font-medium">
             {sectionErrors.length} section{sectionErrors.length === 1 ? "" : "s"} {sectionErrorLabel}

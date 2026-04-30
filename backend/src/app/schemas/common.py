@@ -65,15 +65,20 @@ class ProgressUpdate(BaseModel):
 
     status: str = Field(
         ...,
-        description="Status: started, processing, chunking, reducing, complete, error",
+        description="Status: started, processing, chunking, reducing, complete, cancelled, error",
     )
     message: str = Field(..., description="Human-readable message")
     current: Optional[int] = Field(default=None, description="Current section number")
     total: Optional[int] = Field(default=None, description="Total sections")
-    result: Optional[str] = Field(
-        default=None, description="Final markdown result (only on 'complete')"
-    )
-    result_sections: Optional[List[ResultSection]] = Field(
+    job_id: Optional[str] = Field(
         default=None,
-        description="Final result as nested per-section tree (only on 'complete')",
+        description="Server-assigned job id; emitted on the first event of a run so the client can reconnect",
+    )
+    result: Optional[str] = Field(
+        default=None,
+        description="Markdown result (full on 'complete', partial on 'cancelled')",
+    )
+    result_section: Optional[ResultSection] = Field(
+        default=None,
+        description="Doc-title-rooted result tree (full on 'complete', partial on 'cancelled'). Single object — the root carries the document title and the chapters live in its `children`.",
     )

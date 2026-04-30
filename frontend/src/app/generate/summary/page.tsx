@@ -7,18 +7,17 @@ import { ExtractionSettingsPanel } from "@/components/extraction-settings-panel"
 import { ModelSettingsPanel } from "@/components/model-settings-panel";
 import { ProcessingPanel } from "@/components/processing-panel";
 import { ResultViewer } from "@/components/result-viewer";
-import { streamProcess } from "@/lib/api";
-import { parseSSE } from "@/lib/sse";
 import { SUMMARIZER_PRESETS } from "./prompts";
 import { DEFAULT_MODEL_PARAMS } from "@/lib/types";
 import { useAppInfo, extensionsToAccept, extensionsToHint } from "@/hooks/use-app-info";
-import type { AIProvider, ProgressUpdate, ResultSection } from "@/lib/types";
+import { useGenerationJob } from "@/hooks/use-generation-job";
+import type { AIProvider } from "@/lib/types";
 
 export default function GenerateSummaryPage() {
   const appInfo = useAppInfo();
   const [file, setFile] = useState<File | null>(null);
   const [provider, setProvider] = useState<AIProvider>("OpenAI");
-  const [model, setModel] = useState("gpt-5.4-mini");
+  const [model, setModel] = useState("gpt-5.4-nano");
   const [maxDepth, setMaxDepth] = useState(1);
   const [includeImages, setIncludeImages] = useState(true);
   const [imageDpi, setImageDpi] = useState(300);
@@ -28,22 +27,18 @@ export default function GenerateSummaryPage() {
   const [selectedPreset, setSelectedPreset] = useState(SUMMARIZER_PRESETS[0].name);
   const [prompt, setPrompt] = useState(SUMMARIZER_PRESETS[0].prompt);
   const [customPrompt, setCustomPrompt] = useState("");
+  const [paramsParseError, setParamsParseError] = useState<string | null>(null);
 
-  const [isProcessing, setIsProcessing] = useState(false);
-  const [progress, setProgress] = useState<ProgressUpdate | null>(null);
-  const [sectionErrors, setSectionErrors] = useState<string[]>([]);
-  const [result, setResult] = useState<string | null>(null);
-  const [resultSections, setResultSections] = useState<ResultSection[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const job = useGenerationJob("summary");
 
   // Reset transient output whenever the user picks a new file.
-  // Prevents the previous run's result from sticking around above the new upload.
   useEffect(() => {
-    setResult(null);
-    setResultSections(null);
-    setError(null);
-    setProgress(null);
-    setSectionErrors([]);
+    job.clearOutput();
+    setParamsParseError(null);
+    // Intentionally exclude `job` from deps — the hook's identity is
+    // stable across renders (callbacks are memoised) but listing it
+    // would make the lint rule push us toward over-zealous resets.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [file]);
 
   const handlePresetChange = (presetName: string) => {
@@ -62,70 +57,23 @@ export default function GenerateSummaryPage() {
 
   const handleProcess = async () => {
     if (!file) return;
-
     let params: Record<string, unknown>;
     try {
       params = JSON.parse(modelParams);
     } catch {
-      setError("Invalid JSON in model parameters");
+      setParamsParseError("Invalid JSON in model parameters");
       return;
     }
-
-    setIsProcessing(true);
-    setProgress(null);
-    setResult(null);
-    setResultSections(null);
-    setError(null);
-    setSectionErrors([]);
-
-    // Local accumulator — `setSectionErrors` only schedules a re-render, so
-    // reading `sectionErrors` inside the loop would always see the stale
-    // empty array.
-    const collectedSectionErrors: string[] = [];
-
-    try {
-      const { response } = streamProcess("generate/summary", file, {
-        model,
-        prompt,
-        maxDepth,
-        includeImages,
-        imageDpi,
-        modelParams: params,
-      });
-
-      const res = await response;
-      if (!res.ok) {
-        const err = await res.json();
-        throw new Error(err.detail || "Request failed");
-      }
-
-      for await (const update of parseSSE(res)) {
-        setProgress(update);
-        // The backend reports per-section failures as `processing` events
-        // whose message starts with "Error summarizing section". Collect
-        // them so we can surface a banner once the run completes.
-        if (
-          update.status === "processing" &&
-          update.message.startsWith("Error summarizing section")
-        ) {
-          collectedSectionErrors.push(update.message);
-          setSectionErrors([...collectedSectionErrors]);
-        }
-        if (update.status === "complete" && update.result) {
-          setResult(update.result);
-          if (update.result_sections) {
-            setResultSections(update.result_sections);
-          }
-        }
-        if (update.status === "error") {
-          setError(update.message);
-        }
-      }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "An error occurred");
-    } finally {
-      setIsProcessing(false);
-    }
+    setParamsParseError(null);
+    await job.startJob({
+      file,
+      model,
+      prompt,
+      maxDepth,
+      includeImages,
+      imageDpi,
+      modelParams: params,
+    });
   };
 
   return (
@@ -201,32 +149,44 @@ export default function GenerateSummaryPage() {
         />
       </div>
 
-      <button
-        onClick={handleProcess}
-        disabled={!file || isProcessing || !prompt.trim()}
-        className="w-full py-2.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-medium text-sm disabled:opacity-50 disabled:cursor-not-allowed hover:opacity-90 transition-opacity"
-      >
-        {isProcessing ? "Processing..." : "Generate Summary"}
-      </button>
+      {job.isProcessing ? (
+        <button
+          onClick={() => job.cancelJob()}
+          className="w-full py-2.5 rounded-lg bg-red-600 text-white font-medium text-sm hover:bg-red-700 transition-colors"
+        >
+          Cancel
+        </button>
+      ) : (
+        <button
+          onClick={handleProcess}
+          disabled={!file || !prompt.trim()}
+          className="w-full py-2.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-medium text-sm disabled:opacity-50 disabled:cursor-not-allowed hover:opacity-90 transition-opacity"
+        >
+          Generate Summary
+        </button>
+      )}
 
       <ProcessingPanel
-        isProcessing={isProcessing}
-        progress={progress}
-        sectionErrors={sectionErrors}
+        isProcessing={job.isProcessing}
+        progress={job.progress}
+        sectionErrors={job.sectionErrors}
         sectionErrorLabel="failed to summarize"
       />
 
-      {error && (
+      {(paramsParseError || job.error) && (
         <div className="p-4 rounded-lg bg-red-50 text-red-700 text-sm dark:bg-red-950 dark:text-red-300">
-          {error}
+          {paramsParseError || job.error}
         </div>
       )}
 
-      {result && (
+      {job.result && (
         <ResultViewer
-          result={result}
-          baseFilename={`${file?.name.replace(/\.[^.]+$/, "")}_summary`}
-          resultSections={resultSections ?? undefined}
+          result={job.result}
+          baseFilename={
+            job.baseFilename ||
+            (file ? `${file.name.replace(/\.[^.]+$/, "")}_summary` : "summary")
+          }
+          resultSection={job.resultSection ?? undefined}
         />
       )}
     </div>

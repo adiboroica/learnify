@@ -3,6 +3,7 @@
 ## High Priority
 
 - See how to deal with scanned PDFs, where text extraction might fail. Possible solution: Use OCR to extract text from images.
+- See how to deal with scanned-and-OCR'd PDFs, math textbooks with weird heading conventions, or self-published EPUB-from-Word exports.
 
 ## Medium Priority
 

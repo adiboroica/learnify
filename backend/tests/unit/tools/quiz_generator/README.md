@@ -32,3 +32,4 @@ Tests for AI-powered quiz generation, including single-pass and map-only chunkin
 | AI call fails for all sections        | All sections report errors, no crash                     |
 | Single section                        | Works like single-pass, no chunking needed               |
 | Very large section (many chunks)      | Map phase handles all chunks, results concatenated       |
+| Cancellation mid-flight               | Generator yields a final `cancelled` event with `current=N`, `total=M`, and the partial `result` + `result_sections` that finished before the cancel landed; CancelledError re-raises |

@@ -8,13 +8,15 @@ import type { ResultSection } from "@/lib/types";
 interface ResultViewerProps {
   result: string;
   baseFilename: string;
-  resultSections?: ResultSection[];
+  /** Doc-title-rooted result tree. When present, exposes the
+   *  "as JSON" download option. */
+  resultSection?: ResultSection;
 }
 
 export function ResultViewer({
   result,
   baseFilename,
-  resultSections,
+  resultSection,
 }: ResultViewerProps) {
   const [open, setOpen] = useState(false);
   const wrapperRef = useRef<HTMLDivElement>(null);
@@ -54,9 +56,9 @@ export function ResultViewer({
   };
 
   const handleDownloadJson = () => {
-    if (!resultSections) return;
+    if (!resultSection) return;
     triggerDownload(
-      new Blob([JSON.stringify(resultSections, null, 2)], {
+      new Blob([JSON.stringify(resultSection, null, 2)], {
         type: "application/json",
       }),
       `${baseFilename}.json`,
@@ -64,7 +66,7 @@ export function ResultViewer({
     setOpen(false);
   };
 
-  const hasJson = resultSections && resultSections.length > 0;
+  const hasJson = !!resultSection;
 
   return (
     <div className="space-y-4">

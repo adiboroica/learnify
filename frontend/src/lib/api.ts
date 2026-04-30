@@ -95,3 +95,32 @@ export function streamProcess(
 
   return { response, abort: () => controller.abort() };
 }
+
+/** Reconnect to an in-flight (or recently finished) job's SSE stream.
+ *  The backend replays buffered events first, then streams live ones until
+ *  the job hits a terminal status. A 404 from the server is the signal to
+ *  drop the stored job id. */
+export function reconnectToJob(
+  jobId: string
+): { response: Promise<Response>; abort: () => void } {
+  const controller = new AbortController();
+  const response = fetch(`${API_URL}/api/jobs/${jobId}/events`, {
+    method: "GET",
+    signal: controller.signal,
+  });
+  return { response, abort: () => controller.abort() };
+}
+
+/** Ask the backend to cancel a running job. The cancelled event with the
+ *  partial result is delivered through the existing SSE stream — there is
+ *  no separate response payload. */
+export async function cancelJob(jobId: string): Promise<void> {
+  const response = await fetch(`${API_URL}/api/jobs/${jobId}/cancel`, {
+    method: "POST",
+  });
+  if (!response.ok && response.status !== 404) {
+    // 404 means the job is already gone — treat as success because the
+    // user's intent ("don't run any more") is already satisfied.
+    throw new Error("Failed to cancel job");
+  }
+}

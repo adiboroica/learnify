@@ -8,10 +8,10 @@ Schemas define the data contracts between the frontend and the backend. They han
 
 ## 📦 Schema Groups
 
-| Group   | Purpose                                                                                                                                                  |
-| ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Common  | Shared response types: content blocks, `SectionSchema`, `ResultSection`, `ProgressUpdate` (SSE event payload — used for `/api/generate/summary` + `/api/generate/quizzes`) |
-| Extract | Response shape for `/api/extract/content`: `ExtractResponse`, `DocumentMetadata`, `FileSectionResponse`                                                                    |
+| Group   | Purpose                                                                                                                                                                                  |
+| ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Common  | Shared response types: content blocks, `SectionSchema`, `ResultSection`, `ProgressUpdate`. The complete-event payload's `result_section` field is a single doc-title-rooted `ResultSection` tree (not a list) so the JSON download mirrors the markdown's leading title without a redundant array wrapper. |
+| Extract | Response shape for `/api/extract/content`: `ExtractResponse`, `DocumentMetadata`, `FileSectionResponse`                                                                                  |
 
 ## 🏗️ Design
 

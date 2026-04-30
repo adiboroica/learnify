@@ -327,7 +327,7 @@ class TestGenerateSummary:
         self, mock_create, mock_chunk, client
     ):
         """Drive /api/generate/summary end-to-end with a mocked AI provider; verify the
-        final SSE 'complete' event contains a nested result_sections tree."""
+        final SSE 'complete' event contains a doc-title-rooted nested tree."""
         mock_create.return_value = MagicMock(generate=MagicMock(return_value="Mock summary."))
 
         md = b"# Book\n\n## Chapter 1\n\nText.\n\n## Chapter 2\n\nMore text.\n"
@@ -347,21 +347,23 @@ class TestGenerateSummary:
         complete = [e for e in events if e["status"] == "complete"]
         assert len(complete) == 1
 
-        # markdown result still present (existing contract)
-        assert "result" in complete[0]
+        # Markdown result still present and now leads with the doc title.
         assert isinstance(complete[0]["result"], str)
+        # No frontmatter title in the fixture → falls back to the filename stem.
+        assert complete[0]["result"].startswith("# book\n\n")
 
-        # NEW: result_sections nested
-        sections = complete[0]["result_sections"]
-        assert isinstance(sections, list)
-        assert len(sections) == 1                    # one root: "Book"
-        assert sections[0]["title"] == "Book"
-        assert sections[0]["children"]               # has children (the chapters)
-        child_titles = [c["title"] for c in sections[0]["children"]]
+        # result_section is the doc-title root (single object, not a list).
+        section = complete[0]["result_section"]
+        assert isinstance(section, dict)
+        assert section["title"] == "book"            # filename-stem fallback
+        assert section["level"] == 0
+        # Original markdown root (the H1 "Book") nests below it.
+        book_node = section["children"][0]
+        assert book_node["title"] == "Book"
+        child_titles = [c["title"] for c in book_node["children"]]
         assert "Chapter 1" in child_titles
         assert "Chapter 2" in child_titles
-        # Leaves carry the raw AI summary
-        assert sections[0]["children"][0]["content"] == "Mock summary."
+        assert book_node["children"][0]["content"] == "Mock summary."
 
     @pytest.mark.asyncio
     async def test_missing_model_returns_422(self, client, md_file):
@@ -395,6 +397,62 @@ class TestGenerateSummary:
         assert response.status_code == 400
         assert "model_params" in response.json()["detail"]
 
+    @pytest.mark.asyncio
+    @patch("tools.summarizer.service.needs_chunking", return_value=False)
+    @patch("tools.summarizer.service.create_provider")
+    async def test_complete_event_uses_frontmatter_title_when_present(
+        self, mock_create, mock_chunk, client
+    ):
+        # Regression for the user's "no title" complaint: when the doc has
+        # an explicit metadata title, both the markdown and the JSON tree
+        # must surface it.
+        mock_create.return_value = MagicMock(generate=MagicMock(return_value="Mock."))
+        md = (
+            b"---\ntitle: Introduction to Networking\n---\n"
+            b"# Body\n\n## Chapter 1\n\nText.\n"
+        )
+        response = await client.post(
+            "/api/generate/summary",
+            files={"file": ("intro.md", md, "text/markdown")},
+            data={"model": "gpt-5.4", "prompt": "Summarize.", "model_params": "{}"},
+        )
+        assert response.status_code == 200
+        events = _parse_sse_events(response.text)
+        complete = [e for e in events if e["status"] == "complete"][0]
+
+        assert complete["result"].startswith("# Introduction to Networking\n\n")
+        assert complete["result_section"]["title"] == "Introduction to Networking"
+        assert complete["result_section"]["level"] == 0
+
+    @pytest.mark.asyncio
+    @patch("tools.summarizer.service.needs_chunking", return_value=False)
+    @patch("tools.summarizer.service.create_provider")
+    async def test_complete_event_includes_author_when_present(
+        self, mock_create, mock_chunk, client
+    ):
+        # Author appears as `*by ...*` in the markdown and as the doc-root's
+        # `content` field in the JSON tree. Omitted cleanly when missing
+        # (covered by the earlier `test_complete_event_has_nested_result_sections`
+        # which has no author and asserts no author line at the top).
+        mock_create.return_value = MagicMock(generate=MagicMock(return_value="Mock."))
+        md = (
+            b"---\ntitle: Networking 101\nauthor: Charles Severance\n---\n"
+            b"# Body\n\n## Chapter 1\n\nText.\n"
+        )
+        response = await client.post(
+            "/api/generate/summary",
+            files={"file": ("intro.md", md, "text/markdown")},
+            data={"model": "gpt-5.4", "prompt": "Summarize.", "model_params": "{}"},
+        )
+        assert response.status_code == 200
+        events = _parse_sse_events(response.text)
+        complete = [e for e in events if e["status"] == "complete"][0]
+
+        assert "*by Charles Severance*" in complete["result"]
+        # Author also lives on the doc-root node so a JSON consumer can
+        # render it without re-parsing the markdown.
+        assert complete["result_section"]["content"] == "*by Charles Severance*"
+
 
 class TestGenerateQuizzes:
     @pytest.mark.asyncio
@@ -422,13 +480,20 @@ class TestGenerateQuizzes:
         complete = [e for e in events if e["status"] == "complete"]
         assert len(complete) == 1
 
-        sections = complete[0]["result_sections"]
-        assert len(sections) == 1
-        assert sections[0]["title"] == "Book"
-        child_titles = [c["title"] for c in sections[0]["children"]]
+        section = complete[0]["result_section"]
+        assert isinstance(section, dict)
+        # Doc-title root: filename-stem fallback when no frontmatter title.
+        assert section["title"] == "book"
+        assert section["level"] == 0
+        book_node = section["children"][0]
+        assert book_node["title"] == "Book"
+        child_titles = [c["title"] for c in book_node["children"]]
         assert "Chapter 1" in child_titles
         assert "Chapter 2" in child_titles
-        assert sections[0]["children"][0]["content"] == "Mock quiz."
+        assert book_node["children"][0]["content"] == "Mock quiz."
+
+        # Result markdown leads with the doc title.
+        assert complete[0]["result"].startswith("# book\n\n")
 
     @pytest.mark.asyncio
     async def test_missing_model_returns_422(self, client, md_file):
@@ -447,3 +512,84 @@ class TestGenerateQuizzes:
             data={"model": "gpt-5.4"},
         )
         assert response.status_code == 422
+
+
+class TestJobEndpoints:
+    @pytest.mark.asyncio
+    @patch("tools.summarizer.service.needs_chunking", return_value=False)
+    @patch("tools.summarizer.service.create_provider")
+    async def test_summary_first_event_carries_job_id(
+        self, mock_create, mock_chunk, client
+    ):
+        # Frontend uses the first event's job_id to wire reconnect/cancel.
+        # If this regresses, refresh-survival silently breaks.
+        mock_create.return_value = MagicMock(generate=MagicMock(return_value="Mock."))
+        md = b"# Ch1\nText.\n"
+        response = await client.post(
+            "/api/generate/summary",
+            files={"file": ("book.md", md, "text/markdown")},
+            data={"model": "gpt-5.4", "prompt": "Summarize.", "model_params": "{}"},
+        )
+        assert response.status_code == 200
+        events = _parse_sse_events(response.text)
+        assert len(events) >= 1
+        assert "job_id" in events[0]
+        assert isinstance(events[0]["job_id"], str)
+        # Subsequent events do not duplicate the id (Optional, omitted-when-None
+        # by the SSE serializer's exclude_none).
+        assert "job_id" not in events[-1]
+
+    @pytest.mark.asyncio
+    @patch("tools.summarizer.service.needs_chunking", return_value=False)
+    @patch("tools.summarizer.service.create_provider")
+    async def test_reconnect_to_finished_job_replays_events(
+        self, mock_create, mock_chunk, client
+    ):
+        mock_create.return_value = MagicMock(generate=MagicMock(return_value="Mock."))
+        md = b"# Ch1\nText.\n"
+        first = await client.post(
+            "/api/generate/summary",
+            files={"file": ("book.md", md, "text/markdown")},
+            data={"model": "gpt-5.4", "prompt": "Summarize.", "model_params": "{}"},
+        )
+        events = _parse_sse_events(first.text)
+        job_id = events[0]["job_id"]
+
+        # Reconnect — should get the same events back (replay).
+        second = await client.get(f"/api/jobs/{job_id}/events")
+        assert second.status_code == 200
+        replayed = _parse_sse_events(second.text)
+        assert [e["status"] for e in replayed] == [e["status"] for e in events]
+        assert replayed[0]["job_id"] == job_id
+
+    @pytest.mark.asyncio
+    async def test_reconnect_to_unknown_job_returns_404(self, client):
+        # Frontend uses 404 as the signal to drop its localStorage entry.
+        response = await client.get("/api/jobs/does-not-exist/events")
+        assert response.status_code == 404
+
+    @pytest.mark.asyncio
+    async def test_cancel_unknown_job_returns_404(self, client):
+        response = await client.post("/api/jobs/does-not-exist/cancel")
+        assert response.status_code == 404
+
+    @pytest.mark.asyncio
+    @patch("tools.summarizer.service.needs_chunking", return_value=False)
+    @patch("tools.summarizer.service.create_provider")
+    async def test_cancel_already_finished_job_returns_404(
+        self, mock_create, mock_chunk, client
+    ):
+        # By the time the response body has fully streamed, the job is
+        # terminal — cancelling it is a no-op and should report so cleanly.
+        mock_create.return_value = MagicMock(generate=MagicMock(return_value="Mock."))
+        md = b"# Ch1\nText.\n"
+        first = await client.post(
+            "/api/generate/summary",
+            files={"file": ("book.md", md, "text/markdown")},
+            data={"model": "gpt-5.4", "prompt": "Summarize.", "model_params": "{}"},
+        )
+        events = _parse_sse_events(first.text)
+        job_id = events[0]["job_id"]
+
+        cancel = await client.post(f"/api/jobs/{job_id}/cancel")
+        assert cancel.status_code == 404

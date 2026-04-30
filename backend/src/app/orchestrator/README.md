@@ -33,6 +33,10 @@ Tools use neutral content block types (`text`, `image`). The public API uses the
 - **Pipelines are functions** — each pipeline is a plain function that takes an API request and yields results (or progress updates for SSE)
 - **Explicit conversion** — data conversion between tools is explicit; no implicit type coercion
 
+## 🧰 JobStore
+
+`jobs.py` runs SSE generations as detached `asyncio.Task`s with a per-job replay buffer + live broadcast queue. This decouples the run from the originating HTTP request — refresh, navigate-away, or close-tab keeps the work going. Subscribers (the original POST and any later `GET /api/jobs/{id}/events` reconnect) see buffered events first then a live tail. Cancellation calls `task.cancel()`; the per-tool service catches `asyncio.CancelledError`, yields a final `cancelled` event with whatever sections finished, then re-raises. A background TTL sweeper drops finished jobs after an hour so a long-running process can't leak.
+
 ## 🔗 Dependencies
 
 - `tools/*` — composed into pipelines (file_processor, summarizer, quiz_generator, image_extractor)

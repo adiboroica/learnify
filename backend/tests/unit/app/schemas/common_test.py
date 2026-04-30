@@ -71,19 +71,21 @@ class TestProgressUpdate:
         assert p.current is None
         assert p.total is None
         assert p.result is None
-        assert p.result_sections is None
+        assert p.result_section is None
 
     def test_complete_event_with_result(self):
-        rs = ResultSection(level=1, title="X", content="x")
+        rs = ResultSection(level=0, title="Doc", content="*by Author*",
+                           children=[ResultSection(level=1, title="X", content="x")])
         p = ProgressUpdate(
             status="complete",
             message="done",
             current=12,
             total=12,
             result="markdown text",
-            result_sections=[rs],
+            result_section=rs,
         )
-        assert p.result_sections[0].title == "X"
+        assert p.result_section.title == "Doc"
+        assert p.result_section.children[0].title == "X"
 
     def test_missing_status_rejected(self):
         with pytest.raises(ValidationError):

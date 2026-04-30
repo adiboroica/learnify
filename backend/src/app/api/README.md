@@ -8,36 +8,39 @@ The API layer is a thin wrapper — it validates requests, calls the orchestrato
 
 ## 🔌 Endpoints
 
-| Method | Endpoint                  | Response Type | Description                                           |
-| ------ | ------------------------- | ------------- | ----------------------------------------------------- |
-| `POST` | `/api/extract/content`    | JSON          | Upload a document, get structured sections back       |
-| `POST` | `/api/extract/images`     | ZIP file      | Extract all images from a document                       |
-| `POST` | `/api/generate/summary`   | SSE stream    | Upload a document and summarize it with progress updates |
-| `POST` | `/api/generate/quizzes`   | SSE stream    | Upload a document and generate quizzes with progress updates |
-| `GET`  | `/api/info`               | JSON          | Supported file types per feature                         |
-| `GET`  | `/api/health`             | JSON          | Health check                                             |
+| Method | Endpoint                       | Response Type | Description                                                                                |
+| ------ | ------------------------------ | ------------- | ------------------------------------------------------------------------------------------ |
+| `POST` | `/api/extract/content`         | JSON          | Upload a document, get structured sections back                                            |
+| `POST` | `/api/extract/images`          | ZIP file      | Extract all images from a document                                                         |
+| `POST` | `/api/generate/summary`        | SSE stream    | Upload a document and summarize it; first event carries `job_id`                           |
+| `POST` | `/api/generate/quizzes`        | SSE stream    | Upload a document and generate quizzes; first event carries `job_id`                       |
+| `GET`  | `/api/jobs/{job_id}/events`    | SSE stream    | Reconnect to an in-flight or recently finished job — replays buffered events then streams live |
+| `POST` | `/api/jobs/{job_id}/cancel`    | JSON          | Request cancellation; the `cancelled` event with partial result flows over the SSE stream  |
+| `GET`  | `/api/info`                    | JSON          | Supported file types per feature                                                           |
+| `GET`  | `/api/health`                  | JSON          | Health check                                                                               |
 
 ## 📡 SSE Streaming
 
 The `/api/generate/summary` and `/api/generate/quizzes` endpoints return a stream of Server-Sent Events. Each event is a JSON object with a `status` field:
 
-| Status       | Description                                     |
-| ------------ | ----------------------------------------------- |
-| `started`    | Processing begins, reports total section count   |
-| `processing` | Current section being processed (e.g., 3/12)    |
-| `chunking`   | Section was split into chunks                    |
-| `reducing`   | Chunk results being combined (summarizer only)   |
-| `complete`   | Final result ready                               |
-| `error`      | Something went wrong                             |
+| Status       | Description                                                                                  |
+| ------------ | -------------------------------------------------------------------------------------------- |
+| `started`    | Processing begins, reports total section count. First event carries `job_id`.                |
+| `processing` | Current section being processed (e.g., 3/12)                                                 |
+| `chunking`   | Section was split into chunks                                                                |
+| `reducing`   | Chunk results being combined (summarizer only)                                               |
+| `complete`   | Full result ready                                                                            |
+| `cancelled`  | Run cancelled by the user; `result` and `result_sections` carry the partial work that finished |
+| `error`      | Something went wrong                                                                         |
 
 The `complete` event payload carries two parallel result forms:
 
-| Field             | Shape                                                            | Purpose                                |
-| ----------------- | ---------------------------------------------------------------- | -------------------------------------- |
-| `result`          | Markdown string                                                  | In-browser display                     |
-| `result_sections` | Nested tree of `{level, title, content, children[]}` per section | Structured JSON download / programmatic consumption |
+| Field            | Shape                                                                         | Purpose                                              |
+| ---------------- | ----------------------------------------------------------------------------- | ---------------------------------------------------- |
+| `result`         | Markdown string with the document title at the top                            | In-browser display                                   |
+| `result_section` | Single `{level: 0, title, content, children[]}` doc-title-rooted tree         | Structured JSON download / programmatic consumption  |
 
-The `/api/extract/content` response shape uses the same nesting model — `sections` is a tree with `children` populated by hierarchy.
+The doc-title root carries the document title (from extracted metadata, falling back to the filename stem) and an optional `*by Author*` line in `content`; the chapters live in `children`. The `/api/extract/content` response shape uses the same single-root tree model.
 
 ## 🏗️ Design
 
