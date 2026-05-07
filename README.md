@@ -6,7 +6,7 @@ AI-powered toolkit that transforms documents into learning materials — summari
 
 ## 📋 Overview
 
-Learnify takes documents (PDF, EPUB, MOBI, Markdown) and turns them into structured learning materials. Upload a book and generate summaries, quizzes, or extract images — all powered by AI.
+Learnify splits a document into sections using its own structure — the TOC for PDF / EPUB / MOBI, headings for Markdown — and then processes each section independently. That gives you a per-section summary or quiz instead of one monolithic answer over the whole book, and lets the tool stream progress as each section finishes.
 
 ## ✨ Features
 
