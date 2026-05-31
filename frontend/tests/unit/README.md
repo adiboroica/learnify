@@ -51,4 +51,4 @@ Or, inside the dev container:
 
 ## 🧪 Test Setup
 
-`tests/unit/_setup.ts` registers `URL.createObjectURL`/`revokeObjectURL` polyfills (jsdom doesn't ship them) and runs `cleanup()` in `afterEach`. `vitest.config.ts` aliases `@/` to `src/` and uses jsdom for `tests/unit/**`, node for `tests/architecture/**`.
+`tests/unit/_setup.ts` registers `URL.createObjectURL`/`revokeObjectURL` polyfills (jsdom doesn't ship them) and runs `cleanup()` in `afterEach`. `vitest.config.mts` aliases `@/` to `src/` and uses jsdom for `tests/unit/**`, node for `tests/architecture/**`.

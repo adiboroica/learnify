@@ -7,12 +7,12 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "test": "vitest run",
-    "test:watch": "vitest",
+    "test": "vitest run --config vitest.config.mts",
+    "test:watch": "vitest --config vitest.config.mts",
     "test:arch": "depcruise --config tests/architecture/.dependency-cruiser.cjs src"
   },
   "dependencies": {
-    "next": "15.3.2",
+    "next": "15.5.18",
     "react": "19.1.0",
     "react-dom": "19.1.0",
     "clsx": "2.1.1",
@@ -27,14 +27,20 @@
     "typescript": "5.8.3",
     "tailwindcss": "4.1.7",
     "@tailwindcss/postcss": "4.1.7",
-    "postcss": "8.5.4",
+    "postcss": "8.5.10",
     "eslint": "9.27.0",
-    "eslint-config-next": "15.3.2",
-    "vitest": "2.1.5",
+    "eslint-config-next": "15.5.18",
+    "vitest": "4.1.7",
     "dependency-cruiser": "16.5.0",
     "jsdom": "25.0.1",
     "@testing-library/react": "16.1.0",
     "@testing-library/jest-dom": "6.6.3",
     "@testing-library/user-event": "14.5.2"
+  },
+  "overrides": {
+    "brace-expansion": "5.0.6",
+    "fast-uri": "3.1.2",
+    "postcss": "8.5.10",
+    "ws": "8.21.0"
   }
 }

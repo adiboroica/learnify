@@ -1,15 +1,21 @@
 """EPUB extractor using ebooklib for native EPUB parsing."""
 
 import base64
+import posixpath
 import re
 from html.parser import HTMLParser
 from typing import List, Dict
+from urllib.parse import unquote, urldefrag
 
 from ebooklib import epub, ITEM_DOCUMENT, ITEM_IMAGE
 
 from tools.file_processor.models import FileSection, TextBlock, ImageBlock, ContentBlock, Metadata
 from tools.file_processor.decorators import register_extractor
 from tools.file_processor.utils import validate_max_depth, create_full_document_section
+
+
+IGNORED_CONTENT_TAGS = {"head", "style", "script"}
+HEADING_TAGS = ("h1", "h2", "h3", "h4", "h5", "h6")
 
 
 class EpubContentParser(HTMLParser):
@@ -24,27 +30,57 @@ class EpubContentParser(HTMLParser):
         self.in_heading = False
         self.current_heading_level = 0
         self.headings: List[tuple] = []
+        self.anchors: Dict[str, int] = {}
+        self.ignored_content_depth = 0
 
     def handle_starttag(self, tag: str, attrs: list):
-        if tag in ("h1", "h2", "h3", "h4", "h5", "h6"):
+        tag = tag.lower()
+        attrs_dict = {name.lower(): value for name, value in attrs}
+
+        if self.ignored_content_depth:
+            if tag in IGNORED_CONTENT_TAGS:
+                self.ignored_content_depth += 1
+            return
+
+        if tag in IGNORED_CONTENT_TAGS:
+            self._flush_text()
+            self.ignored_content_depth = 1
+            return
+
+        anchor = attrs_dict.get("id") or attrs_dict.get("name")
+        if anchor:
+            if self.current_text:
+                self._flush_text()
+            self.anchors[anchor] = len(self.blocks)
+
+        if tag in HEADING_TAGS:
             self._flush_text()
             self.in_heading = True
             self.current_heading_level = int(tag[1])
 
         if tag == "img" and self.include_images:
             self._flush_text()
-            attrs_dict = dict(attrs)
             src = attrs_dict.get("src", "")
             image_data = self._find_image(src)
             if image_data:
                 self.blocks.append(ImageBlock(image_url=image_data))
 
     def handle_endtag(self, tag: str):
-        if tag in ("h1", "h2", "h3", "h4", "h5", "h6"):
+        tag = tag.lower()
+
+        if self.ignored_content_depth:
+            if tag in IGNORED_CONTENT_TAGS:
+                self.ignored_content_depth -= 1
+            return
+
+        if tag in HEADING_TAGS:
             self.in_heading = False
             self.current_heading_level = 0
 
     def handle_data(self, data: str):
+        if self.ignored_content_depth:
+            return
+
         text = data.strip()
         if text:
             self.current_text.append(text)
@@ -95,6 +131,12 @@ class EpubContentParser(HTMLParser):
         return self.blocks
 
 
+def _normalize_href(href: str) -> tuple[str, str]:
+    path, fragment = urldefrag(unquote(href))
+    normalized = posixpath.normpath(path)
+    return ("" if normalized == "." else normalized), fragment
+
+
 @register_extractor(".epub")
 class EpubExtractor:
     """Extractor for EPUB files using native ebooklib parsing."""
@@ -116,11 +158,16 @@ class EpubExtractor:
 
         all_blocks: List[ContentBlock] = []
         all_headings: List[tuple] = []
+        item_starts: Dict[str, int] = {}
+        anchor_starts: Dict[tuple[str, str], int] = {}
 
-        for item in book.get_items_of_type(ITEM_DOCUMENT):
+        for item in self._iter_spine_documents(book):
             filename = item.file_name.lower()
             if "nav" in filename or "toc" in filename:
                 continue
+
+            normalized_name = posixpath.normpath(item.file_name)
+            item_starts[normalized_name] = len(all_blocks)
 
             parser = EpubContentParser(image_map, include_images)
             content = item.content.decode("utf-8", errors="ignore")
@@ -129,13 +176,73 @@ class EpubExtractor:
             block_offset = len(all_blocks)
             for level, title, idx in parser.headings:
                 all_headings.append((level, title, idx + block_offset))
+            for anchor, idx in parser.anchors.items():
+                anchor_starts[(normalized_name, anchor)] = idx + block_offset
 
             all_blocks.extend(parser.get_blocks())
 
-        if max_depth == 0 or not all_headings:
+        if max_depth == 0:
+            return create_full_document_section(all_blocks)
+
+        toc_entries = self._toc_entries(book)
+        if toc_entries:
+            return self._split_by_toc(
+                all_blocks,
+                toc_entries,
+                item_starts,
+                anchor_starts,
+                max_depth,
+            )
+
+        if not all_headings:
             return create_full_document_section(all_blocks)
 
         return self._split_by_headings(all_blocks, all_headings, max_depth)
+
+    def _iter_spine_documents(self, book: epub.EpubBook):
+        """Yield document items in spine order, falling back to item order."""
+        documents = {
+            item.id: item
+            for item in book.get_items_of_type(ITEM_DOCUMENT)
+            if getattr(item, "id", None)
+        }
+
+        yielded: set[str] = set()
+        for spine_entry in book.spine:
+            item_id = spine_entry[0] if isinstance(spine_entry, tuple) else spine_entry
+            item = documents.get(item_id)
+            if item is None:
+                continue
+            yielded.add(item_id)
+            yield item
+
+        if yielded:
+            return
+
+        yield from book.get_items_of_type(ITEM_DOCUMENT)
+
+    def _toc_entries(self, book: epub.EpubBook) -> List[tuple[int, str, str]]:
+        """Return flattened EPUB TOC entries as (level, title, href)."""
+        entries: List[tuple[int, str, str]] = []
+
+        def walk(items, level: int = 1) -> None:
+            for item in items:
+                if isinstance(item, tuple):
+                    toc_item, children = item
+                    add_entry(toc_item, level)
+                    walk(children, level + 1)
+                    continue
+
+                add_entry(item, level)
+
+        def add_entry(item, level: int) -> None:
+            title = " ".join((getattr(item, "title", "") or "").split())
+            href = getattr(item, "href", "") or ""
+            if title and href:
+                entries.append((level, title, href))
+
+        walk(book.toc)
+        return entries
 
     def _build_image_map(self, book: epub.EpubBook) -> Dict[str, str]:
         """Build a map of image paths to base64 data URLs."""
@@ -187,6 +294,92 @@ class EpubExtractor:
             )
 
         return sections if sections else create_full_document_section(blocks)
+
+    def _split_by_toc(
+        self,
+        blocks: List[ContentBlock],
+        toc_entries: List[tuple[int, str, str]],
+        item_starts: Dict[str, int],
+        anchor_starts: Dict[tuple[str, str], int],
+        max_depth: int,
+    ) -> List[FileSection]:
+        """Split content blocks using EPUB TOC targets and spine positions."""
+        boundaries: List[tuple[int, int, int, str]] = []
+
+        for order, (level, title, href) in enumerate(toc_entries):
+            if level > max_depth:
+                continue
+
+            start_idx = self._resolve_toc_start(
+                href,
+                item_starts,
+                anchor_starts,
+            )
+            if start_idx is None:
+                continue
+
+            boundaries.append((start_idx, order, level, title))
+
+        if not boundaries:
+            return create_full_document_section(blocks)
+
+        boundaries.sort(key=lambda entry: (entry[0], entry[1]))
+
+        sections: List[FileSection] = []
+        for i, (start_idx, _, level, title) in enumerate(boundaries):
+            if i + 1 < len(boundaries):
+                end_idx = boundaries[i + 1][0]
+            else:
+                end_idx = len(blocks)
+
+            sections.append(
+                FileSection(
+                    level=level,
+                    title=title,
+                    content=blocks[start_idx:end_idx],
+                )
+            )
+
+        return sections if sections else create_full_document_section(blocks)
+
+    def _resolve_toc_start(
+        self,
+        href: str,
+        item_starts: Dict[str, int],
+        anchor_starts: Dict[tuple[str, str], int],
+    ) -> int | None:
+        """Resolve a TOC href to a content-block index."""
+        path, fragment = _normalize_href(href)
+        resolved_path = self._resolve_item_path(path, item_starts)
+        if resolved_path is None:
+            return None
+
+        if fragment:
+            anchor_start = anchor_starts.get((resolved_path, fragment))
+            if anchor_start is not None:
+                return anchor_start
+
+        return item_starts.get(resolved_path)
+
+    @staticmethod
+    def _resolve_item_path(path: str, item_starts: Dict[str, int]) -> str | None:
+        """Resolve exact or unique-suffix TOC paths against spine item paths."""
+        if not path:
+            return None
+
+        if path in item_starts:
+            return path
+
+        stripped = path.lstrip("./")
+        if stripped in item_starts:
+            return stripped
+
+        matches = [
+            item_path
+            for item_path in item_starts
+            if item_path == stripped or item_path.endswith(f"/{stripped}")
+        ]
+        return matches[0] if len(matches) == 1 else None
 
     def get_metadata(self) -> Metadata:
         book = epub.read_epub(self.file_path)

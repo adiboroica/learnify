@@ -21,6 +21,7 @@ from tests.unit.tools.file_processor.strategies._shared import (
     create_test_png,
     create_test_jpeg,
     count_image_blocks,
+    get_text_from_blocks,
 )
 
 
@@ -80,6 +81,64 @@ def create_epub_without_toc(path: Path) -> None:
     epub.write_epub(path, book)
 
 
+def create_epub_with_styled_toc_sections(path: Path) -> None:
+    """Create an EPUB whose TOC is valid but whose titles are not h1-h6 tags."""
+    book = epub.EpubBook()
+    book.set_identifier("styled-toc")
+    book.set_title("Styled TOC Book")
+
+    ch1 = epub.EpubHtml(
+        title="Chapter One",
+        file_name="text/ch1.xhtml",
+        content=(
+            '<section epub:type="chapter" id="ch1" '
+            'title="Chapter One: Lesson 1">'
+            '<p class="cn">Chapter One</p>'
+            '<p class="ct">LESSON 1</p>'
+            '<p>First chapter body.</p>'
+            '</section>'
+        ),
+    )
+    study = epub.EpubHtml(
+        title="Study Session",
+        file_name="text/ch1-study.xhtml",
+        content=(
+            '<section epub:type="chapter" id="study1" title="Study Session">'
+            '<p class="h3b">STUDY SESSION</p>'
+            '<p>Study session body.</p>'
+            '</section>'
+        ),
+    )
+    ch2 = epub.EpubHtml(
+        title="Chapter Two",
+        file_name="text/ch2.xhtml",
+        content=(
+            '<section epub:type="chapter" id="ch2" '
+            'title="Chapter Two: Lesson 2">'
+            '<p class="cn">Chapter Two</p>'
+            '<p class="ct">LESSON 2</p>'
+            '<p>Second chapter body.</p>'
+            '</section>'
+        ),
+    )
+
+    for item in (ch1, study, ch2):
+        book.add_item(item)
+
+    book.add_item(epub.EpubNcx())
+    book.add_item(epub.EpubNav())
+    book.spine = ["nav", ch1, study, ch2]
+    book.toc = [
+        (
+            epub.Link("ch1.xhtml#ch1", "Chapter One: Lesson 1", "ch1"),
+            [epub.Link("ch1-study.xhtml#study1", "Study Session", "study1")],
+        ),
+        epub.Link("ch2.xhtml#ch2", "Chapter Two: Lesson 2", "ch2"),
+    ]
+
+    epub.write_epub(path, book)
+
+
 class TestEpubSectionExtraction:
     def test_negative_depth_raises(self, tmp_path):
         epub_path = tmp_path / "test.epub"
@@ -100,6 +159,93 @@ class TestEpubSectionExtraction:
         epub_path = tmp_path / "test.epub"
         create_epub_with_toc(epub_path)
         check_extract_with_given_depths(EpubExtractor(str(epub_path)))
+
+    def test_toc_splits_styled_sections_without_heading_tags(self, tmp_path):
+        epub_path = tmp_path / "styled.epub"
+        create_epub_with_styled_toc_sections(epub_path)
+
+        sections = EpubExtractor(str(epub_path)).extract_text_by_sections(
+            max_depth=1,
+            include_images=False,
+        )
+
+        assert [s.level for s in sections] == [1, 1]
+        assert [s.title for s in sections] == [
+            "Chapter One: Lesson 1",
+            "Chapter Two: Lesson 2",
+        ]
+        assert "First chapter body." in get_text_from_blocks(sections[0].content)
+        assert "Study session body." in get_text_from_blocks(sections[0].content)
+        assert "Second chapter body." in get_text_from_blocks(sections[1].content)
+
+    def test_toc_child_sections_split_at_depth_2(self, tmp_path):
+        epub_path = tmp_path / "styled.epub"
+        create_epub_with_styled_toc_sections(epub_path)
+
+        sections = EpubExtractor(str(epub_path)).extract_text_by_sections(
+            max_depth=2,
+            include_images=False,
+        )
+
+        assert [s.level for s in sections] == [1, 2, 1]
+        assert [s.title for s in sections] == [
+            "Chapter One: Lesson 1",
+            "Study Session",
+            "Chapter Two: Lesson 2",
+        ]
+        assert "First chapter body." in get_text_from_blocks(sections[0].content)
+        assert "Study session body." in get_text_from_blocks(sections[1].content)
+        assert "Second chapter body." in get_text_from_blocks(sections[2].content)
+
+    def test_toc_styled_sections_depth_0_returns_full_document(self, tmp_path):
+        epub_path = tmp_path / "styled.epub"
+        create_epub_with_styled_toc_sections(epub_path)
+
+        sections = EpubExtractor(str(epub_path)).extract_text_by_sections(
+            max_depth=0,
+            include_images=False,
+        )
+
+        assert len(sections) == 1
+        assert sections[0].level == 0
+        assert sections[0].title == "Document"
+        text = get_text_from_blocks(sections[0].content)
+        assert "First chapter body." in text
+        assert "Study session body." in text
+        assert "Second chapter body." in text
+
+
+class TestEpubParserNoise:
+    def test_ignores_head_style_and_script_content(self):
+        parser = EpubContentParser({})
+        parser.feed(
+            """
+            <html>
+              <HEAD>
+                <title>internal-id</title>
+                <style>.head-only { display: none; }</style>
+                <script>window.headOnly = true;</script>
+              </HEAD>
+              <body>
+                <style>.body-only { color: red; }</style>
+                <script>window.bodyOnly = true;</script>
+                <h1>Visible Heading</h1>
+                <p>Visible body text.</p>
+              </body>
+            </html>
+            """
+        )
+
+        text = get_text_from_blocks(parser.get_blocks())
+
+        assert "Visible Heading" in text
+        assert "Visible body text." in text
+        assert "internal-id" not in text
+        assert "head-only" not in text
+        assert "headOnly" not in text
+        assert "body-only" not in text
+        assert "bodyOnly" not in text
+        assert parser.headings == [(1, "Visible Heading", 0)]
 
 
 class TestEpubMetadata:
