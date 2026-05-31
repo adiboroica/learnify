@@ -2,7 +2,12 @@
 
 import { useState } from "react";
 import { ChevronDown } from "lucide-react";
-import { AIProvider, MODELS_BY_PROVIDER, DEFAULT_MODEL_PARAMS, PROVIDERS } from "@/lib/types";
+import {
+  getDefaultModelParams,
+  getProviderModels,
+  PROVIDERS,
+  type AIProvider,
+} from "@/lib/types/models";
 
 interface ModelSettingsPanelProps {
   provider: AIProvider;
@@ -28,19 +33,28 @@ export function ModelSettingsPanel({
   defaultOpen = true,
 }: ModelSettingsPanelProps) {
   const [open, setOpen] = useState(defaultOpen);
-  const models = MODELS_BY_PROVIDER[provider];
+  const models = getProviderModels(provider);
 
   const handleProviderChange = (newProvider: AIProvider) => {
+    const nextModel = getProviderModels(newProvider)[0];
     onProviderChange(newProvider);
-    onModelChange(MODELS_BY_PROVIDER[newProvider][0]);
-    // Provider switch resets the JSON because the param shape differs per
-    // provider. Within a single provider, the user can still revert with
-    // the Reset to Default button below.
-    onModelParamsChange(JSON.stringify(DEFAULT_MODEL_PARAMS[newProvider], null, 2));
+    onModelChange(nextModel);
+    onModelParamsChange(
+      JSON.stringify(getDefaultModelParams(newProvider, nextModel), null, 2),
+    );
+  };
+
+  const handleModelChange = (newModel: string) => {
+    onModelChange(newModel);
+    onModelParamsChange(
+      JSON.stringify(getDefaultModelParams(provider, newModel), null, 2),
+    );
   };
 
   const handleResetParams = () => {
-    onModelParamsChange(JSON.stringify(DEFAULT_MODEL_PARAMS[provider], null, 2));
+    onModelParamsChange(
+      JSON.stringify(getDefaultModelParams(provider, model), null, 2),
+    );
   };
 
   let paramsError: string | null = null;
@@ -86,7 +100,7 @@ export function ModelSettingsPanel({
               <label className="text-xs text-[var(--muted-foreground)]">Model</label>
               <select
                 value={model}
-                onChange={(e) => onModelChange(e.target.value)}
+                onChange={(e) => handleModelChange(e.target.value)}
                 className="w-full px-3 py-1.5 rounded border border-[var(--border)] bg-[var(--background)] text-sm"
               >
                 {models.map((m) => (

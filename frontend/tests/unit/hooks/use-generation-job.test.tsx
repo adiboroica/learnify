@@ -10,7 +10,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
 
-import type { ProgressUpdate } from "@/lib/types";
+import type { ProgressUpdate } from "@/lib/types/api";
 
 const streamProcessMock = vi.fn();
 const reconnectToJobMock = vi.fn();

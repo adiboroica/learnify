@@ -9,9 +9,10 @@ module.exports = {
     {
       name: "types-leaf",
       severity: "error",
-      comment: "src/lib/types.ts is a leaf — must not import from anywhere else under src/.",
-      from: { path: "^src/lib/types\\.ts$" },
-      to: { path: "^src/" },
+      comment:
+        "src/lib/types/ is a leaf — must not import from anywhere else under src/.",
+      from: { path: "^src/lib/types/" },
+      to: { path: "^src/(?!lib/types/)" },
     },
     {
       name: "lib-no-internal-imports",

@@ -8,7 +8,7 @@ import {
   type StreamEndpoint,
 } from "@/lib/api";
 import { parseSSE } from "@/lib/sse";
-import type { ProgressUpdate, ResultSection } from "@/lib/types";
+import type { ProgressUpdate, ResultSection } from "@/lib/types/api";
 
 /** Owns the lifecycle of a single in-flight (or recently finished) AI
  *  generation. Drives state from the SSE stream and survives refresh/

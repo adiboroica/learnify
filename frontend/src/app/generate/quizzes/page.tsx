@@ -8,21 +8,24 @@ import { ModelSettingsPanel } from "@/components/model-settings-panel";
 import { ProcessingPanel } from "@/components/processing-panel";
 import { ResultViewer } from "@/components/result-viewer";
 import { QUIZ_PRESETS } from "./prompts";
-import { DEFAULT_MODEL_PARAMS } from "@/lib/types";
+import { getDefaultModelParams } from "@/lib/types/models";
 import { useAppInfo, extensionsToAccept, extensionsToHint } from "@/hooks/use-app-info";
 import { useGenerationJob } from "@/hooks/use-generation-job";
-import type { AIProvider } from "@/lib/types";
+import type { AIProvider } from "@/lib/types/models";
+
+const INITIAL_PROVIDER = "OpenAI" satisfies AIProvider;
+const INITIAL_MODEL = "gpt-5.4-nano";
 
 export default function GenerateQuizzesPage() {
   const appInfo = useAppInfo();
   const [file, setFile] = useState<File | null>(null);
-  const [provider, setProvider] = useState<AIProvider>("OpenAI");
-  const [model, setModel] = useState("gpt-5.4-nano");
+  const [provider, setProvider] = useState<AIProvider>(INITIAL_PROVIDER);
+  const [model, setModel] = useState(INITIAL_MODEL);
   const [maxDepth, setMaxDepth] = useState(1);
   const [includeImages, setIncludeImages] = useState(true);
   const [imageDpi, setImageDpi] = useState(300);
   const [modelParams, setModelParams] = useState(
-    JSON.stringify(DEFAULT_MODEL_PARAMS.OpenAI, null, 2)
+    JSON.stringify(getDefaultModelParams(INITIAL_PROVIDER, INITIAL_MODEL), null, 2)
   );
   const [selectedPreset, setSelectedPreset] = useState(QUIZ_PRESETS[0].name);
   const [prompt, setPrompt] = useState(QUIZ_PRESETS[0].prompt);

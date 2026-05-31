@@ -13,5 +13,5 @@ This directory holds primitive UI building blocks (buttons, inputs, dropdowns, e
 
 ## 🔗 Dependencies
 
-- Imports from [`src/lib/utils`](../../lib/utils.ts) (the `cn()` helper) and [`src/lib/types`](../../lib/types.ts) — that's it.
+- Imports from [`src/lib/utils`](../../lib/utils.ts) (the `cn()` helper) and [`src/lib/types`](../../lib/types) — that's it.
 - Never imports from [`src/lib/api`](../../lib/api.ts), [`src/lib/sse`](../../lib/sse.ts), [`src/hooks/`](../../hooks), other business components, or pages. Enforced by `dependency-cruiser` (see [`tests/architecture/README.md`](../../../tests/architecture/README.md)).

@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 
 import { ModelSettingsPanel } from "@/components/model-settings-panel";
-import { DEFAULT_MODEL_PARAMS } from "@/lib/types";
+import { getDefaultModelParams, getProviderModels } from "@/lib/types/models";
 
 const baseProps = {
   provider: "OpenAI" as const,
@@ -36,7 +36,7 @@ describe("ModelSettingsPanel", () => {
     expect(screen.queryByText(/Invalid JSON/i)).toBeNull();
   });
 
-  it("changing provider resets model and modelParams to that provider's defaults", () => {
+  it("changing provider resets model and modelParams to that provider's first model default", () => {
     const onProviderChange = vi.fn();
     const onModelChange = vi.fn();
     const onModelParamsChange = vi.fn();
@@ -53,12 +53,40 @@ describe("ModelSettingsPanel", () => {
     const [providerSelect] = screen.getAllByRole("combobox");
     fireEvent.change(providerSelect, { target: { value: "Anthropic" } });
 
+    const firstAnthropicModel = getProviderModels("Anthropic")[0];
     expect(onProviderChange).toHaveBeenCalledWith("Anthropic");
-    expect(onModelChange).toHaveBeenCalled();
-    expect(onModelParamsChange).toHaveBeenCalled();
+    expect(onModelChange).toHaveBeenCalledWith(firstAnthropicModel);
+    expect(onModelParamsChange).toHaveBeenCalledWith(
+      JSON.stringify(
+        getDefaultModelParams("Anthropic", firstAnthropicModel),
+        null,
+        2,
+      ),
+    );
   });
 
-  it("Reset to Default re-stringifies the current provider's defaults into the textarea", () => {
+  it("changing model resets modelParams to that model's default", () => {
+    const onModelChange = vi.fn();
+    const onModelParamsChange = vi.fn();
+
+    render(
+      <ModelSettingsPanel
+        {...baseProps}
+        onModelChange={onModelChange}
+        onModelParamsChange={onModelParamsChange}
+      />,
+    );
+
+    const [, modelSelect] = screen.getAllByRole("combobox");
+    fireEvent.change(modelSelect, { target: { value: "gpt-5.5" } });
+
+    expect(onModelChange).toHaveBeenCalledWith("gpt-5.5");
+    expect(onModelParamsChange).toHaveBeenCalledWith(
+      JSON.stringify(getDefaultModelParams("OpenAI", "gpt-5.5"), null, 2),
+    );
+  });
+
+  it("Reset to Default re-stringifies the current model's defaults into the textarea", () => {
     const onModelParamsChange = vi.fn();
     render(
       <ModelSettingsPanel
@@ -70,7 +98,7 @@ describe("ModelSettingsPanel", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Reset to Default/i }));
     expect(onModelParamsChange).toHaveBeenCalledWith(
-      JSON.stringify(DEFAULT_MODEL_PARAMS.OpenAI, null, 2),
+      JSON.stringify(getDefaultModelParams("OpenAI", "gpt-5.4-mini"), null, 2),
     );
   });
 

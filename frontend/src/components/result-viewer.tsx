@@ -3,7 +3,7 @@
 import { useState, useRef, useEffect } from "react";
 import ReactMarkdown from "react-markdown";
 import { Download, ChevronDown } from "lucide-react";
-import type { ResultSection } from "@/lib/types";
+import type { ResultSection } from "@/lib/types/api";
 
 interface ResultViewerProps {
   result: string;

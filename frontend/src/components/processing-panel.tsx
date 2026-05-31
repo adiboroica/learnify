@@ -1,7 +1,7 @@
 "use client";
 
 import { ProgressBar } from "@/components/progress-bar";
-import type { ProgressUpdate } from "@/lib/types";
+import type { ProgressUpdate } from "@/lib/types/api";
 
 interface ProcessingPanelProps {
   /** True while a request is in flight. Drives the loading-bar visibility. */

@@ -21,7 +21,7 @@ Forbidden import edges between layers, validated by `dependency-cruiser`.
 
 | Rule                                       | Description                                                                                                                  |
 | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| `src/lib/types.ts` is a leaf               | Must not import from anywhere else under `src/`                                                                              |
+| `src/lib/types/` is a leaf                 | Must not import from anywhere else under `src/`                                                                              |
 | `src/lib/` has no internal imports         | Must not import from `src/app/`, `src/components/`, or `src/hooks/`                                                          |
 | `src/hooks/` imports only from `src/lib/`  | Must not import from `src/app/` or `src/components/`                                                                         |
 | Components don't import from pages         | `src/components/` must not import from `src/app/`                                                                            |
@@ -35,4 +35,4 @@ Forbidden named imports inside specific folders, validated by direct content sca
 
 | Rule                          | Description                                                                                                                                                  |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `src/lib/` doesn't import React | No file under `src/lib/**/*.ts(x)` imports from `"react"` or `"react-dom"`. Locks in the framework-agnostic intent of the lib layer (api.ts, sse.ts, download-json.ts, types.ts, utils.ts, prompts.ts). |
+| `src/lib/` doesn't import React | No file under `src/lib/**/*.ts(x)` imports from `"react"` or `"react-dom"`. Locks in the framework-agnostic intent of the lib layer (api.ts, sse.ts, download-json.ts, types/, utils.ts, prompts.ts). |

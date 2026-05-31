@@ -21,7 +21,7 @@ Or, inside the dev container:
 | `FileUpload` component                    | Default + custom hint render; selected file name + size shown; file-input change + drop fire `onFileSelect`; `accept` passes through |
 | `ProgressBar` component                   | Width is proportional; renders message + `current/total` label                                        |
 | `ExtractionSettingsPanel` component       | Depth + include-images + DPI controls render; depth options labeled `0 (Whole Document)` / `1 (Chapters)` / `2 (Subchapters)`; toggle checkbox hides DPI slider; control changes fire the right callbacks with numeric values |
-| `ModelSettingsPanel` component            | Provider/model controls render (no depth slider); provider change resets `model` + `modelParams` to provider defaults; `Reset to Default` re-stringifies `DEFAULT_MODEL_PARAMS[provider]` |
+| `ModelSettingsPanel` component            | Provider/model controls render (no depth slider); provider change resets `model` + `modelParams` to the new provider's first model default; model change and `Reset to Default` re-stringify the current model default |
 | `DownloadBookButton` component            | Renders `null` when `file` is null; trigger + dropdown options appear once a file is set; `Original Format` writes the in-memory File via Blob URL with no `fetch` call; `as JSON` POSTs to `/api/extract/content` honoring the page's depth/include-images/DPI |
 | `ProcessingPanel` component               | ProgressBar appears the moment `isProcessing` flips on (with a "Processing your document…" default); switches to live `progress.message` once an SSE event arrives; section-errors banner only appears after `isProcessing` flips off; banner copy mirrors the `sectionErrorLabel` prop (singular vs plural noun); cancelled banner replaces the section-errors banner when `progress.status === "cancelled"` and includes "partial result below" only when a result was attached |
 | `ResultViewer` component                  | Default Download button; dropdown opens with `as Markdown`; `as JSON` only when `resultSection` is provided; clicking each option triggers a `.md` / `.json` download (the JSON is the single doc-title-rooted tree, not an array) |
@@ -30,7 +30,7 @@ Or, inside the dev container:
 | `extensionsToAccept` / `extensionsToHint` | Comma-join for the input `accept` attribute; "A, B, or C" / "A or B" / "A" / "" hint copy            |
 | `parseSSE` (`lib/sse.ts`)                 | Yields one `ProgressUpdate` per `data:` line; ignores comments + non-data lines                       |
 | `downloadExtractedJson` (`lib/`)          | POSTs to `/api/extract/content` with multipart form data; downloads the JSON response with the original basename + `.json` |
-| `DEFAULT_MODEL_PARAMS` shape (`lib/types.ts`) | OpenAI defaults nest under `reasoning.effort` and `text.verbosity` — flat `reasoning_effort` / `verbosity` kwargs are rejected by the OpenAI Responses SDK; Anthropic carries `temperature` |
+| Model catalog defaults (`lib/types/models.ts`) | Every model has provider + default params; `gpt-5.5` uses high/high; other OpenAI models use medium/medium; OpenAI defaults nest under `reasoning.effort` and `text.verbosity`; Anthropic carries `temperature` |
 
 ## 🧪 Test Cases (Edge Cases)
 

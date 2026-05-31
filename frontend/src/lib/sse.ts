@@ -1,6 +1,6 @@
 /** SSE (Server-Sent Events) client helper. */
 
-import { ProgressUpdate } from "@/lib/types";
+import type { ProgressUpdate } from "@/lib/types/api";
 
 export async function* parseSSE(
   response: Response

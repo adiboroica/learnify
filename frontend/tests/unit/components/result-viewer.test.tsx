@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 
 import { ResultViewer } from "@/components/result-viewer";
-import type { ResultSection } from "@/lib/types";
+import type { ResultSection } from "@/lib/types/api";
 
 const SAMPLE_RESULT = "## 1️⃣ Chapter 1\n\nSummary text.";
 

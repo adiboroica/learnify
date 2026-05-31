@@ -32,5 +32,5 @@ The page never sees `result_sections` (plural list) — the wire was renamed to 
 
 ## 🔗 Dependencies
 
-- Imports from [`src/lib/`](../lib) only (`api.ts`, `sse.ts`, `types.ts`).
+- Imports from [`src/lib/`](../lib) only (`api.ts`, `sse.ts`, `types/`).
 - Never imports from `src/app/` or `src/components/`. Enforced by `dependency-cruiser`.

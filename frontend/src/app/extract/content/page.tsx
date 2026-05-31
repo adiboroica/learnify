@@ -6,7 +6,7 @@ import { ExtractionSettingsPanel } from "@/components/extraction-settings-panel"
 import { extractDocument } from "@/lib/api";
 import { useAppInfo, extensionsToAccept, extensionsToHint } from "@/hooks/use-app-info";
 import { Download, Loader2 } from "lucide-react";
-import type { ExtractResponse } from "@/lib/types";
+import type { ExtractResponse } from "@/lib/types/api";
 
 export default function ExtractContentPage() {
   const appInfo = useAppInfo();
