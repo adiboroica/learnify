@@ -107,6 +107,57 @@ def create_mobi_with_printed_toc(path: Path) -> None:
     _save_as_mobi(doc, path)
 
 
+def _insert_wrapped_text(page, y: int, text: str) -> None:
+    page.insert_textbox(pymupdf.Rect(72, y, 520, y + 140), text, fontsize=11)
+
+
+def create_mobi_with_split_headings_and_late_toc_table(path: Path) -> None:
+    doc = pymupdf.open()
+
+    page = doc.new_page()
+    page.insert_text((72, 50), "PART 1", fontsize=16)
+    page.insert_text((72, 90), "Split Heading Test", fontsize=16)
+    _insert_wrapped_text(
+        page,
+        130,
+        "Part opener text that belongs before the first chapter. " * 4,
+    )
+
+    page = doc.new_page()
+    page.insert_text((72, 50), "CHAPTER 1.1", fontsize=16)
+    page.insert_text((72, 90), "Alpha", fontsize=16)
+    _insert_wrapped_text(
+        page,
+        130,
+        "Alpha body text that should belong to the alpha chapter. " * 12,
+    )
+
+    page = doc.new_page()
+    page.insert_text((72, 50), "CHAPTER 1.2", fontsize=16)
+    page.insert_text((72, 90), "Beta", fontsize=16)
+    _insert_wrapped_text(
+        page,
+        130,
+        "Beta body text that should belong to the beta chapter. " * 12,
+    )
+
+    page = doc.new_page()
+    page.insert_text((72, 50), "Back Matter", fontsize=16)
+    _insert_wrapped_text(
+        page,
+        90,
+        "|Chapter 1.1: Alpha|2|\n|Chapter 1.2: Beta|3|",
+    )
+
+    doc.set_toc([
+        (1, "Part 1: Split Heading Test", 1),
+        (2, "Chapter 1.1: Alpha", 2),
+        (2, "Chapter 1.2: Beta", 3),
+        (1, "Back Matter", 4),
+    ])
+    _save_as_mobi(doc, path)
+
+
 # Mirror of pdf_test's multi-chapter image fixture — same regression guard
 # applied to the MOBI code path (which shares `_pymupdf_base`).
 MULTI_CHAPTER_IMAGE_FIXTURE: list[tuple[str, str, str]] = [
@@ -202,6 +253,30 @@ class TestMobiSplitWithPrintedToc:
             assert " . . . " not in body, (
                 f"section {s.title!r} contains TOC leader text — printed-TOC bug regressed"
             )
+
+
+class TestMobiSplitWithPageAnchoredToc:
+    def test_split_rendered_headings_do_not_match_late_toc_table(self, tmp_path):
+        from tools.file_processor.models import TextBlock
+
+        mobi_path = tmp_path / "split-heading-late-table.mobi"
+        create_mobi_with_split_headings_and_late_toc_table(mobi_path)
+
+        sections = MobiExtractor(str(mobi_path)).extract_text_by_sections(
+            max_depth=2,
+            include_images=False,
+        )
+        by_title = {
+            s.title: "".join(b.text for b in s.content if isinstance(b, TextBlock))
+            for s in sections
+        }
+
+        assert len(sections) == 4
+        assert "Part opener text" in by_title["Part 1: Split Heading Test"]
+        assert "Alpha body text" in by_title["Chapter 1.1: Alpha"]
+        assert "Beta body text" in by_title["Chapter 1.2: Beta"]
+        assert "|" not in by_title["Chapter 1.1: Alpha"]
+        assert "|" not in by_title["Chapter 1.2: Beta"]
 
 
 class TestMobiImagesAcrossChapters:

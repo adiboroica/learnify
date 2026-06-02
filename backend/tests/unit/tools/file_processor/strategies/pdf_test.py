@@ -121,6 +121,78 @@ def create_pdf_with_printed_toc(path: Path) -> None:
     doc.close()
 
 
+def _insert_wrapped_text(page, y: int, text: str) -> None:
+    page.insert_textbox(pymupdf.Rect(72, y, 520, y + 140), text, fontsize=11)
+
+
+def create_pdf_with_split_headings_and_late_toc_table(path: Path) -> None:
+    """Bookmark titles include a chapter prefix and subtitle, but the rendered
+    page headings split those across two lines. The exact bookmark titles only
+    appear later in a table, reproducing Clear-Thinking.pdf's failure mode.
+    """
+    doc = pymupdf.open()
+
+    page = doc.new_page()
+    page.insert_text((72, 50), "PART 1", fontsize=16)
+    page.insert_text((72, 90), "Split Heading Test", fontsize=16)
+    _insert_wrapped_text(
+        page,
+        130,
+        "Part opener text that belongs before the first chapter. " * 4,
+    )
+
+    page = doc.new_page()
+    page.insert_text((72, 50), "CHAPTER 1.1", fontsize=16)
+    page.insert_text((72, 90), "Alpha", fontsize=16)
+    _insert_wrapped_text(
+        page,
+        130,
+        "Alpha body text that should belong to the alpha chapter. " * 12,
+    )
+
+    page = doc.new_page()
+    page.insert_text((72, 50), "CHAPTER 1.2", fontsize=16)
+    page.insert_text((72, 90), "Beta", fontsize=16)
+    _insert_wrapped_text(
+        page,
+        130,
+        "Beta body text that should belong to the beta chapter. " * 12,
+    )
+
+    page = doc.new_page()
+    page.insert_text((72, 50), "Back Matter", fontsize=16)
+    _insert_wrapped_text(
+        page,
+        90,
+        "|Chapter 1.1: Alpha|2|\n|Chapter 1.2: Beta|3|",
+    )
+
+    doc.set_toc([
+        (1, "Part 1: Split Heading Test", 1),
+        (2, "Chapter 1.1: Alpha", 2),
+        (2, "Chapter 1.2: Beta", 3),
+        (1, "Back Matter", 4),
+    ])
+    doc.save(path)
+    doc.close()
+
+
+def create_pdf_with_same_page_toc_entries(path: Path) -> None:
+    doc = pymupdf.open()
+    page = doc.new_page()
+    page.insert_text((72, 50), "Chapter 1", fontsize=16)
+    _insert_wrapped_text(page, 85, "Chapter opener body. " * 8)
+    page.insert_text((72, 200), "Section 1.1", fontsize=16)
+    _insert_wrapped_text(page, 235, "Section body text. " * 8)
+
+    doc.set_toc([
+        (1, "Chapter 1", 1),
+        (2, "Section 1.1", 1),
+    ])
+    doc.save(path)
+    doc.close()
+
+
 # Multi-chapter book with one image per chapter — mirrors the shape of
 # intro-networking.pdf and similar real-world books. Used to guard against
 # the regression where extract_content_blocks's count-mismatch fallback
@@ -227,6 +299,50 @@ class TestPdfSplitWithPrintedToc:
             assert " . . . " not in body, (
                 f"section {s.title!r} contains TOC leader text — printed-TOC bug regressed"
             )
+
+
+class TestPdfSplitWithPageAnchoredToc:
+    def test_split_rendered_headings_do_not_match_late_toc_table(self, tmp_path):
+        from tools.file_processor.models import TextBlock
+
+        pdf_path = tmp_path / "split-heading-late-table.pdf"
+        create_pdf_with_split_headings_and_late_toc_table(pdf_path)
+
+        sections = PdfExtractor(str(pdf_path)).extract_text_by_sections(
+            max_depth=2,
+            include_images=False,
+        )
+        by_title = {
+            s.title: "".join(b.text for b in s.content if isinstance(b, TextBlock))
+            for s in sections
+        }
+
+        assert len(sections) == 4
+        assert "Part opener text" in by_title["Part 1: Split Heading Test"]
+        assert "Alpha body text" in by_title["Chapter 1.1: Alpha"]
+        assert "Beta body text" in by_title["Chapter 1.2: Beta"]
+        assert "|" not in by_title["Chapter 1.1: Alpha"]
+        assert "|" not in by_title["Chapter 1.2: Beta"]
+
+    def test_same_page_toc_entries_split_by_heading_order(self, tmp_path):
+        from tools.file_processor.models import TextBlock
+
+        pdf_path = tmp_path / "same-page-toc.pdf"
+        create_pdf_with_same_page_toc_entries(pdf_path)
+
+        sections = PdfExtractor(str(pdf_path)).extract_text_by_sections(
+            max_depth=2,
+            include_images=False,
+        )
+        by_title = {
+            s.title: "".join(b.text for b in s.content if isinstance(b, TextBlock))
+            for s in sections
+        }
+
+        assert len(sections) == 2
+        assert "Chapter opener body" in by_title["Chapter 1"]
+        assert "Section body text" not in by_title["Chapter 1"]
+        assert "Section body text" in by_title["Section 1.1"]
 
 
 class TestPdfImagesAcrossChapters:

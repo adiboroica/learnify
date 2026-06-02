@@ -1,11 +1,13 @@
 """Base class for PyMuPDF-based extractors (PDF, MOBI).
 
-Uses pymupdf4llm for rich markdown formatting and pymupdf block positions
+Uses pymupdf4llm for rich markdown formatting and page-level TOC anchors
 to restore correct text/image ordering.
 """
 
+from collections import defaultdict
+from dataclasses import dataclass
 import re
-from typing import List
+from typing import Any, List
 
 import pymupdf
 import pymupdf4llm
@@ -21,6 +23,35 @@ from tools.file_processor.utils import (
 
 # Cache compiled heading patterns so deep TOCs don't recompile per section.
 _HEADING_PATTERNS_CACHE: dict[str, "re.Pattern[str]"] = {}
+_HEADING_BOX_CLASSES = {"page-header", "section-header"}
+_HEADING_MERGE_GAP = 8
+
+
+@dataclass(frozen=True)
+class _PageMarkdown:
+    number: int
+    text: str
+    start: int
+    end: int
+    boxes: list[dict[str, Any]]
+
+
+@dataclass(frozen=True)
+class _HeadingRun:
+    index: int
+    start: int
+    end: int
+    text: str
+    classes: frozenset[str]
+
+
+@dataclass(frozen=True)
+class _TocBoundary:
+    order: int
+    heading_start: int
+    content_start: int
+    level: int
+    title: str
 
 
 def _heading_position(full_text: str, title: str, search_from: int = 0) -> int:
@@ -74,23 +105,282 @@ class PyMuPDFExtractor:
 
         doc = pymupdf.open(self.file_path)
         try:
-            md_text = pymupdf4llm.to_markdown(
+            page_chunks = pymupdf4llm.to_markdown(
                 doc,
                 embed_images=include_images,
                 dpi=image_dpi,
                 hdr_info=TocHeaders(doc),
+                page_chunks=True,
             )
+            md_text, pages = self._page_chunks_to_markdown(page_chunks)
+            toc = doc.get_toc()
 
             content_blocks = extract_content_blocks(md_text, doc, include_images)
 
-            toc = doc.get_toc()
+            if max_depth == 0:
+                return create_full_document_section(content_blocks)
+
+            sections = self._split_page_chunks_by_toc(
+                md_text,
+                pages,
+                toc,
+                max_depth,
+                doc,
+                include_images,
+            )
+            if sections:
+                return sections
+
+            return create_full_document_section(content_blocks)
         finally:
             doc.close()
 
-        if max_depth == 0:
-            return create_full_document_section(content_blocks)
+    @staticmethod
+    def _page_chunks_to_markdown(page_chunks: Any) -> tuple[str, list[_PageMarkdown]]:
+        """Flatten pymupdf4llm page chunks while preserving page offsets."""
+        if not isinstance(page_chunks, list):
+            text = str(page_chunks or "")
+            return text, [_PageMarkdown(1, text, 0, len(text), [])] if text else []
 
-        return self._split_by_toc(content_blocks, toc, max_depth)
+        parts: list[str] = []
+        pages: list[_PageMarkdown] = []
+        cursor = 0
+
+        for index, chunk in enumerate(page_chunks, 1):
+            if not isinstance(chunk, dict):
+                text = str(chunk or "")
+                metadata: dict[str, Any] = {}
+                boxes: list[dict[str, Any]] = []
+            else:
+                text = str(chunk.get("text") or "")
+                metadata = chunk.get("metadata") or {}
+                boxes = list(chunk.get("page_boxes") or [])
+
+            page_number = int(metadata.get("page_number") or index)
+            start = cursor
+            parts.append(text)
+            cursor += len(text)
+            end = cursor
+
+            # Keep page boundaries visible to markdown consumers without
+            # changing page-local box positions.
+            parts.append("\n\n")
+            cursor += 2
+
+            pages.append(
+                _PageMarkdown(
+                    number=page_number,
+                    text=text,
+                    start=start,
+                    end=end,
+                    boxes=boxes,
+                )
+            )
+
+        return "".join(parts), pages
+
+    def _split_page_chunks_by_toc(
+        self,
+        md_text: str,
+        pages: list[_PageMarkdown],
+        toc: list,
+        max_depth: int,
+        doc: pymupdf.Document,
+        include_images: bool,
+    ) -> List[FileSection]:
+        """Split page-chunk markdown using TOC page numbers as anchors.
+
+        The older full-document title search is brittle for books whose
+        bookmark titles differ from rendered headings, e.g. a TOC entry
+        ``Chapter 4.4: Do It!`` rendered as separate ``CHAPTER 4.4`` and
+        ``Do it!`` headings. Page anchors avoid matching printed TOC tables.
+        """
+        filtered_toc = [
+            (level, title, page_num)
+            for level, title, page_num in toc
+            if level <= max_depth
+        ]
+        if not filtered_toc:
+            return []
+
+        page_by_number = {page.number: page for page in pages}
+        used_heading_runs: defaultdict[int, set[int]] = defaultdict(set)
+
+        boundaries: list[_TocBoundary] = []
+        for order, (level, title, page_num) in enumerate(filtered_toc):
+            page = page_by_number.get(page_num)
+            if page is None:
+                continue
+
+            run = self._match_heading_run(
+                title,
+                self._heading_runs(page),
+                used_heading_runs[page_num],
+            )
+            if run is not None:
+                used_heading_runs[page_num].add(run.index)
+                heading_start = page.start + run.start
+                content_start = page.start + run.end
+            else:
+                heading_start = page.start
+                content_start = page.start
+
+            boundaries.append(
+                _TocBoundary(
+                    order=order,
+                    heading_start=heading_start,
+                    content_start=content_start,
+                    level=level,
+                    title=title,
+                )
+            )
+
+        if not boundaries:
+            return []
+
+        boundaries.sort(key=lambda b: (b.heading_start, b.order))
+
+        sections: List[FileSection] = []
+        for index, boundary in enumerate(boundaries):
+            content_end = (
+                boundaries[index + 1].heading_start
+                if index + 1 < len(boundaries)
+                else len(md_text)
+            )
+            content_start = min(boundary.content_start, content_end)
+            section_md = md_text[content_start:content_end]
+            section_blocks = extract_content_blocks(section_md, doc, include_images)
+            sections.append(
+                FileSection(
+                    level=boundary.level,
+                    title=boundary.title,
+                    content=section_blocks,
+                )
+            )
+
+        return sections
+
+    @staticmethod
+    def _heading_runs(page: _PageMarkdown) -> list[_HeadingRun]:
+        """Group adjacent heading-ish boxes into a single logical heading."""
+        runs: list[_HeadingRun] = []
+        current_start: int | None = None
+        current_end = 0
+        current_classes: set[str] = set()
+
+        def flush() -> None:
+            nonlocal current_start, current_end, current_classes
+            if current_start is None:
+                return
+            text = page.text[current_start:current_end]
+            runs.append(
+                _HeadingRun(
+                    index=len(runs),
+                    start=current_start,
+                    end=current_end,
+                    text=text,
+                    classes=frozenset(current_classes),
+                )
+            )
+            current_start = None
+            current_end = 0
+            current_classes = set()
+
+        for box in sorted(page.boxes, key=lambda b: (b.get("pos") or (0, 0))[0]):
+            box_class = str(box.get("class") or "")
+            pos = box.get("pos") or (0, 0)
+            start, end = int(pos[0]), int(pos[1])
+
+            if box_class in _HEADING_BOX_CLASSES:
+                if (
+                    current_start is not None
+                    and start <= current_end + _HEADING_MERGE_GAP
+                ):
+                    current_end = max(current_end, end)
+                else:
+                    flush()
+                    current_start = start
+                    current_end = end
+                current_classes.add(box_class)
+                continue
+
+            if end > start:
+                flush()
+
+        flush()
+        return runs
+
+    @classmethod
+    def _match_heading_run(
+        cls,
+        title: str,
+        runs: list[_HeadingRun],
+        used: set[int],
+    ) -> _HeadingRun | None:
+        """Find the best heading run for a TOC title on the same page."""
+        candidates = [run for run in runs if run.index not in used]
+        if not candidates:
+            return None
+
+        variants = cls._title_variants(title)
+        scored = [
+            (cls._heading_match_score(variants, run.text), run)
+            for run in candidates
+        ]
+        best_score, best_run = max(scored, key=lambda item: item[0])
+        if best_score > 0:
+            return best_run
+
+        # Last-resort same-page order fallback. Prefer real section headers
+        # over page headers when pymupdf4llm could not match text cleanly.
+        for run in candidates:
+            if "section-header" in run.classes:
+                return run
+        return candidates[0]
+
+    @classmethod
+    def _title_variants(cls, title: str) -> list[str]:
+        raw_variants = [title]
+        if ":" in title:
+            before, after = title.split(":", 1)
+            raw_variants.extend([f"{before} {after}", before, after])
+
+        variants: list[str] = []
+        for variant in raw_variants:
+            normalized = cls._normalized_heading_text(variant)
+            if normalized and normalized not in variants:
+                variants.append(normalized)
+        return variants
+
+    @classmethod
+    def _heading_match_score(cls, title_variants: list[str], run_text: str) -> int:
+        run = cls._normalized_heading_text(run_text)
+        if not run:
+            return 0
+
+        for index, variant in enumerate(title_variants):
+            if not variant:
+                continue
+            if run == variant:
+                return 100 - index
+            if cls._contains_phrase(run, variant):
+                return 90 - index
+            if cls._contains_phrase(variant, run):
+                return 80 - index
+        return 0
+
+    @staticmethod
+    def _contains_phrase(haystack: str, needle: str) -> bool:
+        return bool(needle and f" {needle} " in f" {haystack} ")
+
+    @staticmethod
+    def _normalized_heading_text(text: str) -> str:
+        text = re.sub(r"<br\s*/?>", " ", text, flags=re.IGNORECASE)
+        text = re.sub(r"!\[[^\]]*\]\([^)]+\)", " ", text)
+        text = re.sub(r"[\*_`#\[\]\(\)]", " ", text)
+        text = text.casefold()
+        text = re.sub(r"[^\w]+", " ", text)
+        return " ".join(text.split())
 
     def _split_by_toc(
         self,
