@@ -1,16 +1,22 @@
 """Core image extraction logic for all supported formats."""
 
+import base64
 import io
 import os
+import re
 import zipfile
 from typing import List, Tuple
 
 import pymupdf
+import pymupdf4llm
 from ebooklib import epub, ITEM_IMAGE
 
 
 SUPPORTED_EXTENSIONS = [".epub", ".mobi", ".pdf"]
 _ZIP_ENTRY_DATE_TIME = (1980, 1, 1, 0, 0, 0)
+_EMBEDDED_IMAGE_PATTERN = re.compile(
+    r"data:(image/[A-Za-z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)"
+)
 
 
 def get_supported_extensions() -> list[str]:
@@ -69,9 +75,36 @@ def _extract_from_pymupdf(file_path: str, dpi: int) -> List[Tuple[bytes, str]]:
                 image_ext = base_image["ext"]
                 images.append((image_bytes, image_ext))
 
+        if images or os.path.splitext(file_path)[1].lower() != ".mobi":
+            return images
+
+        images.extend(_extract_embedded_markdown_images(doc, dpi))
         return images
     finally:
         doc.close()
+
+
+def _extract_embedded_markdown_images(
+    doc: pymupdf.Document, dpi: int
+) -> List[Tuple[bytes, str]]:
+    """Extract data-URL images emitted by pymupdf4llm markdown.
+
+    Some real MOBI files render images into pymupdf4llm markdown while
+    ``page.get_images(full=True)`` returns no low-level image xrefs. The text
+    extractor already sees those images via embedded data URLs; this fallback
+    keeps standalone image extraction consistent with that path.
+    """
+    markdown = pymupdf4llm.to_markdown(doc, embed_images=True, dpi=dpi)
+    if isinstance(markdown, list):
+        text = "\n".join(str(chunk.get("text", chunk)) for chunk in markdown)
+    else:
+        text = str(markdown or "")
+
+    images: List[Tuple[bytes, str]] = []
+    for mime, encoded in _EMBEDDED_IMAGE_PATTERN.findall(text):
+        image_bytes = base64.b64decode("".join(encoded.split()))
+        images.append((image_bytes, _mime_to_ext(mime)))
+    return images
 
 
 def _extract_from_epub(file_path: str) -> List[Tuple[bytes, str]]:

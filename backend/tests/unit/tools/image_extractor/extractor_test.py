@@ -1,6 +1,8 @@
 """Unit tests for the image extractor."""
 
+import base64
 import io
+from types import SimpleNamespace
 import zipfile
 from pathlib import Path
 
@@ -10,6 +12,7 @@ from ebooklib import epub
 from PIL import Image
 
 from tools.image_extractor import extract_images
+from tools.image_extractor import extractor as image_extractor_module
 
 
 def _create_test_png(width=100, height=100, color="red") -> bytes:
@@ -259,6 +262,52 @@ class TestMobiImageExtraction:
         result = extract_images(str(mobi_path))
         zf = _read_zip(result)
         assert len(zf.namelist()) == 0
+
+    def test_uses_markdown_embedded_images_when_low_level_list_is_empty(
+        self, tmp_path, monkeypatch
+    ):
+        png_bytes = _create_test_png()
+        encoded = base64.b64encode(png_bytes).decode("utf-8")
+        mobi_path = tmp_path / "book.mobi"
+        mobi_path.write_bytes(b"synthetic mobi")
+
+        class FakePage:
+            def get_images(self, full=True):
+                return []
+
+        class FakeDoc:
+            name = str(mobi_path)
+            closed = False
+
+            def __len__(self):
+                return 1
+
+            def __getitem__(self, index):
+                return FakePage()
+
+            def close(self):
+                self.closed = True
+
+        fake_doc = FakeDoc()
+
+        def fake_to_markdown(doc, **kwargs):
+            assert kwargs["embed_images"] is True
+            return f"Text\n\n![cover](data:image/png;base64,{encoded})\n"
+
+        monkeypatch.setattr(image_extractor_module.pymupdf, "open", lambda _: fake_doc)
+        monkeypatch.setattr(
+            image_extractor_module,
+            "pymupdf4llm",
+            SimpleNamespace(to_markdown=fake_to_markdown),
+            raising=False,
+        )
+
+        result = extract_images(str(mobi_path))
+        zf = _read_zip(result)
+
+        assert zf.namelist() == ["1.png"]
+        assert zf.read("1.png") == png_bytes
+        assert fake_doc.closed is True
 
 
 # ============================================================================
