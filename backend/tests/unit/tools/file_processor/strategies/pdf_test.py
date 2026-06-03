@@ -6,6 +6,7 @@ import pytest
 import pymupdf
 
 from tools.file_processor.strategies.pdf import PdfExtractor
+from tools.file_processor.strategies._pymupdf_base import _PageMarkdown
 from tools.file_processor.models import ImageBlock
 from tests.unit.tools.file_processor.strategies._shared import (
     TITLE_CH1, TITLE_CH1_1, TITLE_CH1_1_1, TITLE_CH2, TITLE_CH2_1,
@@ -193,6 +194,20 @@ def create_pdf_with_same_page_toc_entries(path: Path) -> None:
     doc.close()
 
 
+def create_pdf_with_multiline_toc_heading(path: Path) -> None:
+    """Rendered heading is split across heading lines, while TOC stores one title."""
+    doc = pymupdf.open()
+
+    page = doc.new_page()
+    page.insert_text((72, 50), "Long Heading Main", fontsize=16)
+    page.insert_text((72, 90), "Trailing Fragment", fontsize=16)
+    _insert_wrapped_text(page, 130, "Body begins here and should not include title fragments. " * 4)
+
+    doc.set_toc([(1, "Long Heading Main Trailing Fragment", 1)])
+    doc.save(path)
+    doc.close()
+
+
 # Multi-chapter book with one image per chapter — mirrors the shape of
 # intro-networking.pdf and similar real-world books. Used to guard against
 # the regression where extract_content_blocks's count-mismatch fallback
@@ -343,6 +358,58 @@ class TestPdfSplitWithPageAnchoredToc:
         assert "Chapter opener body" in by_title["Chapter 1"]
         assert "Section body text" not in by_title["Chapter 1"]
         assert "Section body text" in by_title["Section 1.1"]
+
+    def test_multiline_toc_heading_is_fully_consumed(self, tmp_path):
+        from tools.file_processor.models import TextBlock
+
+        pdf_path = tmp_path / "multiline-heading.pdf"
+        create_pdf_with_multiline_toc_heading(pdf_path)
+
+        sections = PdfExtractor(str(pdf_path)).extract_text_by_sections(
+            max_depth=1,
+            include_images=False,
+        )
+        body = "".join(b.text for b in sections[0].content if isinstance(b, TextBlock))
+
+        assert len(sections) == 1
+        assert sections[0].title == "Long Heading Main Trailing Fragment"
+        assert "Body begins here" in body
+        assert "Long Heading Main" not in body
+        assert "Trailing Fragment" not in body
+        assert not body.lstrip().startswith("#")
+
+    def test_untagged_multiline_heading_fragment_is_consumed(self):
+        from tools.file_processor.models import TextBlock
+
+        first_line = "## **Long Heading Main** \n\n"
+        trailing_fragment = "## **Trailing Fragment**\n\n"
+        prefix = "Previous section tail.\n\n"
+        body_text = "Body begins here and should not include title fragments."
+        md_text = f"{prefix}{first_line}{trailing_fragment}{body_text}"
+        page = _PageMarkdown(
+            number=1,
+            text=md_text,
+            start=0,
+            end=len(md_text),
+            boxes=[
+                {
+                    "class": "section-header",
+                    "pos": (len(prefix), len(prefix) + len(first_line)),
+                }
+            ],
+        )
+
+        sections = PdfExtractor("dummy.pdf")._split_page_chunks_by_toc(
+            md_text,
+            [page],
+            [(1, "Long Heading Main Trailing Fragment", 1)],
+            max_depth=1,
+            doc=object(),
+            include_images=False,
+        )
+        body = "".join(b.text for b in sections[0].content if isinstance(b, TextBlock))
+
+        assert body == body_text
 
 
 class TestPdfImagesAcrossChapters:

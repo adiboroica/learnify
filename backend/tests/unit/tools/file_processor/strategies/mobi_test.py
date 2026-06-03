@@ -158,6 +158,18 @@ def create_mobi_with_split_headings_and_late_toc_table(path: Path) -> None:
     _save_as_mobi(doc, path)
 
 
+def create_mobi_with_multiline_toc_heading(path: Path) -> None:
+    doc = pymupdf.open()
+
+    page = doc.new_page()
+    page.insert_text((72, 50), "Long Heading Main", fontsize=16)
+    page.insert_text((72, 90), "Trailing Fragment", fontsize=16)
+    _insert_wrapped_text(page, 130, "Body begins here and should not include title fragments. " * 4)
+
+    doc.set_toc([(1, "Long Heading Main Trailing Fragment", 1)])
+    _save_as_mobi(doc, path)
+
+
 # Mirror of pdf_test's multi-chapter image fixture — same regression guard
 # applied to the MOBI code path (which shares `_pymupdf_base`).
 MULTI_CHAPTER_IMAGE_FIXTURE: list[tuple[str, str, str]] = [
@@ -277,6 +289,25 @@ class TestMobiSplitWithPageAnchoredToc:
         assert "Beta body text" in by_title["Chapter 1.2: Beta"]
         assert "|" not in by_title["Chapter 1.1: Alpha"]
         assert "|" not in by_title["Chapter 1.2: Beta"]
+
+    def test_multiline_toc_heading_is_fully_consumed(self, tmp_path):
+        from tools.file_processor.models import TextBlock
+
+        mobi_path = tmp_path / "multiline-heading.mobi"
+        create_mobi_with_multiline_toc_heading(mobi_path)
+
+        sections = MobiExtractor(str(mobi_path)).extract_text_by_sections(
+            max_depth=1,
+            include_images=False,
+        )
+        body = "".join(b.text for b in sections[0].content if isinstance(b, TextBlock))
+
+        assert len(sections) == 1
+        assert sections[0].title == "Long Heading Main Trailing Fragment"
+        assert "Body begins here" in body
+        assert "Long Heading Main" not in body
+        assert "Trailing Fragment" not in body
+        assert not body.lstrip().startswith("#")
 
 
 class TestMobiImagesAcrossChapters:

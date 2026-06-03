@@ -220,7 +220,12 @@ class PyMuPDFExtractor:
             if run is not None:
                 used_heading_runs[page_num].add(run.index)
                 heading_start = page.start + run.start
-                content_start = page.start + run.end
+                content_start = self._consume_heading_fragments(
+                    md_text,
+                    page.start + run.end,
+                    title,
+                    run.text,
+                )
             else:
                 heading_start = page.start
                 content_start = page.start
@@ -337,6 +342,48 @@ class PyMuPDFExtractor:
             if "section-header" in run.classes:
                 return run
         return candidates[0]
+
+    @classmethod
+    def _consume_heading_fragments(
+        cls,
+        page_text: str,
+        start: int,
+        title: str,
+        matched_text: str,
+    ) -> int:
+        """Consume untagged markdown heading lines that complete a TOC title.
+
+        Some real PDFs render a long bookmark title across two visual heading
+        lines, but pymupdf4llm tags only the first line as a section-header
+        page box. The second line still appears as a markdown heading in
+        ``page_text``. If adding that next heading line improves the title
+        match, treat it as part of the heading and start section content after
+        it.
+        """
+        variants = cls._title_variants(title)
+        consumed_end = start
+        combined = matched_text
+        score = cls._heading_match_score(variants, combined)
+
+        while consumed_end < len(page_text):
+            match = re.match(
+                r"[ \t\r\n]*(#{1,6}[ \t]+[^\n]*)(?:\n|$)",
+                page_text[consumed_end:],
+            )
+            if not match:
+                break
+
+            candidate_line = match.group(1)
+            candidate_text = f"{combined}\n{candidate_line}"
+            candidate_score = cls._heading_match_score(variants, candidate_text)
+            if candidate_score <= score:
+                break
+
+            combined = candidate_text
+            score = candidate_score
+            consumed_end += match.end()
+
+        return consumed_end
 
     @classmethod
     def _title_variants(cls, title: str) -> list[str]:
