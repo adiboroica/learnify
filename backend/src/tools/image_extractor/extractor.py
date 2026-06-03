@@ -10,6 +10,7 @@ from ebooklib import epub, ITEM_IMAGE
 
 
 SUPPORTED_EXTENSIONS = [".epub", ".mobi", ".pdf"]
+_ZIP_ENTRY_DATE_TIME = (1980, 1, 1, 0, 0, 0)
 
 
 def get_supported_extensions() -> list[str]:
@@ -121,6 +122,9 @@ def _create_zip(images: List[Tuple[bytes, str]]) -> bytes:
             pad_width = len(str(len(images)))
             for i, (image_bytes, ext) in enumerate(images, 1):
                 filename = f"{str(i).zfill(pad_width)}.{ext}"
-                zf.writestr(filename, image_bytes)
+                info = zipfile.ZipInfo(filename, date_time=_ZIP_ENTRY_DATE_TIME)
+                info.compress_type = zipfile.ZIP_DEFLATED
+                info.external_attr = 0o644 << 16
+                zf.writestr(info, image_bytes)
 
     return buf.getvalue()

@@ -326,6 +326,22 @@ class TestZipNaming:
         assert len(zf.namelist()) == 0
         assert zipfile.is_zipfile(io.BytesIO(result))
 
+    def test_zip_bytes_are_deterministic(self, tmp_path, monkeypatch):
+        pdf_path = tmp_path / "test.pdf"
+        doc = pymupdf.open()
+        page = doc.new_page()
+        page.insert_image(pymupdf.Rect(72, 72, 172, 172), stream=_create_test_png())
+        doc.save(pdf_path)
+        doc.close()
+
+        monkeypatch.setattr(zipfile.time, "time", lambda: 1_700_000_000)
+        first = extract_images(str(pdf_path))
+
+        monkeypatch.setattr(zipfile.time, "time", lambda: 1_700_000_010)
+        second = extract_images(str(pdf_path))
+
+        assert first == second
+
 
 # ============================================================================
 # Error Handling
