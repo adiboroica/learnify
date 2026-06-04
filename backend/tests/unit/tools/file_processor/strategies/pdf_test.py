@@ -556,6 +556,50 @@ class TestPdfImagesAcrossChapters:
         for s in sections:
             check_image_embedded(s.content)
 
+    def test_frontmatter_image_before_first_toc_heading_is_preserved(self):
+        from tools.file_processor.models import TextBlock
+
+        prefix = (
+            "Table of Contents\n"
+            "Chapter 1 . . . . . . . . . . . . . . . . . . 3\n\n"
+            "![](data:image/png;base64,FRONTMATTER)\n\n"
+        )
+        heading = "## **Chapter 1** \n\n"
+        body = "Chapter body text starts here."
+        md_text = f"{prefix}{heading}{body}"
+        page = _PageMarkdown(
+            number=1,
+            text=md_text,
+            start=0,
+            end=len(md_text),
+            boxes=[
+                {
+                    "class": "section-header",
+                    "pos": (len(prefix), len(prefix) + len(heading)),
+                }
+            ],
+        )
+
+        sections = PdfExtractor("dummy.pdf")._split_page_chunks_by_toc(
+            md_text,
+            [page],
+            [(1, "Chapter 1", 1)],
+            max_depth=1,
+            doc=object(),
+            include_images=True,
+        )
+
+        body_text = "".join(
+            block.text
+            for block in sections[0].content
+            if isinstance(block, TextBlock)
+        )
+
+        assert len(sections) == 1
+        assert count_image_blocks(sections[0].content) == 1
+        assert body in body_text
+        assert "Table of Contents" not in body_text
+
 
 class TestPdfImageExtraction:
     def test_include_images_true(self, tmp_path):

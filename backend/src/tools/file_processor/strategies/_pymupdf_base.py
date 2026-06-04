@@ -286,6 +286,18 @@ class PyMuPDFExtractor:
             content_start = min(content_start, content_end)
             section_md = md_text[content_start:content_end]
             section_blocks = extract_content_blocks(section_md, doc, include_images)
+            if index == 0 and include_images and boundary.heading_start > 0:
+                prefix_blocks = [
+                    block
+                    for block in extract_content_blocks(
+                        md_text[: boundary.heading_start],
+                        doc,
+                        include_images,
+                    )
+                    if isinstance(block, ImageBlock)
+                ]
+                if prefix_blocks:
+                    section_blocks = prefix_blocks + section_blocks
             sections.append(
                 FileSection(
                     level=boundary.level,
