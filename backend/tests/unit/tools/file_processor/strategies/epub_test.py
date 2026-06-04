@@ -370,6 +370,48 @@ class TestEpubImageExtraction:
         assert count_image_blocks(sections[0].content) == 2
         check_content_order(sections[0].content, ["First", "IMAGE", "Second", "IMAGE", "Third"])
 
+    def test_frontmatter_image_before_first_toc_heading_is_preserved(self, tmp_path):
+        epub_path = tmp_path / "frontmatter-image.epub"
+
+        book = epub.EpubBook()
+        book.set_identifier("frontmatter-image")
+        book.set_title("Frontmatter Image")
+
+        img = epub.EpubImage()
+        img.file_name = "images/cover.png"
+        img.media_type = "image/png"
+        img.content = create_test_png()
+        book.add_item(img)
+
+        cover = epub.EpubHtml(
+            title="Cover",
+            file_name="cover.xhtml",
+            content='<p>Cover page text.</p><img src="images/cover.png"/>',
+        )
+        chapter = epub.EpubHtml(
+            title="Chapter 1",
+            file_name="chapter1.xhtml",
+            content="<h1>Chapter 1</h1><p>Chapter body text.</p>",
+        )
+        book.add_item(cover)
+        book.add_item(chapter)
+        book.add_item(epub.EpubNcx())
+        book.add_item(epub.EpubNav())
+        book.spine = ["nav", cover, chapter]
+        book.toc = [epub.Link("chapter1.xhtml", "Chapter 1", "chapter1")]
+        epub.write_epub(epub_path, book)
+
+        sections = EpubExtractor(str(epub_path)).extract_text_by_sections(
+            max_depth=1,
+            include_images=True,
+        )
+        text = get_text_from_blocks(sections[0].content)
+
+        assert len(sections) == 1
+        assert count_image_blocks(sections[0].content) == 1
+        assert "Chapter body text." in text
+        assert "Cover page text." not in text
+
 
 class TestEpubImagePathNormalization:
     def test_exact_match(self):

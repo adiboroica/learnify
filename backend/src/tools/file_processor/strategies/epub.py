@@ -289,6 +289,10 @@ class EpubExtractor:
                 end_idx = len(blocks)
 
             section_blocks = blocks[start_idx:end_idx]
+            if i == 0:
+                section_blocks = (
+                    self._frontmatter_images(blocks, start_idx) + section_blocks
+                )
             sections.append(
                 FileSection(level=level, title=title, content=section_blocks)
             )
@@ -332,15 +336,34 @@ class EpubExtractor:
             else:
                 end_idx = len(blocks)
 
+            section_blocks = blocks[start_idx:end_idx]
+            if i == 0:
+                section_blocks = (
+                    self._frontmatter_images(blocks, start_idx) + section_blocks
+                )
             sections.append(
                 FileSection(
                     level=level,
                     title=title,
-                    content=blocks[start_idx:end_idx],
+                    content=section_blocks,
                 )
             )
 
         return sections if sections else create_full_document_section(blocks)
+
+    @staticmethod
+    def _frontmatter_images(
+        blocks: List[ContentBlock],
+        first_start_idx: int,
+    ) -> List[ContentBlock]:
+        """Keep pre-TOC images without assigning frontmatter text to a chapter."""
+        if first_start_idx <= 0:
+            return []
+        return [
+            block
+            for block in blocks[:first_start_idx]
+            if isinstance(block, ImageBlock)
+        ]
 
     def _resolve_toc_start(
         self,
