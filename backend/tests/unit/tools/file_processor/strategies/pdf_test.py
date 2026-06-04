@@ -411,6 +411,49 @@ class TestPdfSplitWithPageAnchoredToc:
 
         assert body == body_text
 
+    def test_same_page_same_level_title_and_subtitle_are_merged(self):
+        from tools.file_processor.models import TextBlock
+
+        chapter_heading = "## **CHAPTER 1** \n\n## **THE NEW RULES** \n\n"
+        subtitle_heading = "## **How to Become the Smartest Person in Any Room** \n\n"
+        body_text = "Chapter body starts here and belongs to the chapter title."
+        md_text = f"{chapter_heading}{subtitle_heading}{body_text}"
+        page = _PageMarkdown(
+            number=1,
+            text=md_text,
+            start=0,
+            end=len(md_text),
+            boxes=[
+                {
+                    "class": "section-header",
+                    "pos": (0, len(chapter_heading)),
+                },
+                {
+                    "class": "section-header",
+                    "pos": (
+                        len(chapter_heading),
+                        len(chapter_heading) + len(subtitle_heading),
+                    ),
+                },
+            ],
+        )
+
+        sections = PdfExtractor("dummy.pdf")._split_page_chunks_by_toc(
+            md_text,
+            [page],
+            [
+                (1, "CHAPTER 1 | THE NEW RULES", 1),
+                (1, "How to Become the Smartest Person in Any Room", 1),
+            ],
+            max_depth=1,
+            doc=object(),
+            include_images=False,
+        )
+
+        assert [s.title for s in sections] == ["CHAPTER 1 | THE NEW RULES"]
+        body = "".join(b.text for b in sections[0].content if isinstance(b, TextBlock))
+        assert body == body_text
+
 
 class TestPdfImagesAcrossChapters:
     """Regression: every chapter in a multi-chapter book with one image per

@@ -48,10 +48,12 @@ class _HeadingRun:
 @dataclass(frozen=True)
 class _TocBoundary:
     order: int
+    page_number: int
     heading_start: int
     content_start: int
     level: int
     title: str
+    matched: bool
 
 
 def _heading_position(full_text: str, title: str, search_from: int = 0) -> int:
@@ -233,10 +235,12 @@ class PyMuPDFExtractor:
             boundaries.append(
                 _TocBoundary(
                     order=order,
+                    page_number=page_num,
                     heading_start=heading_start,
                     content_start=content_start,
                     level=level,
                     title=title,
+                    matched=run is not None,
                 )
             )
 
@@ -246,13 +250,31 @@ class PyMuPDFExtractor:
         boundaries.sort(key=lambda b: (b.heading_start, b.order))
 
         sections: List[FileSection] = []
-        for index, boundary in enumerate(boundaries):
+        index = 0
+        while index < len(boundaries):
+            boundary = boundaries[index]
+            content_start = boundary.content_start
+            content_end_index = index
+
+            while (
+                content_end_index + 1 < len(boundaries)
+                and self._is_title_only_same_level_boundary(
+                    md_text,
+                    boundary,
+                    boundaries[content_end_index],
+                    boundaries[content_end_index + 1],
+                )
+            ):
+                content_end_index += 1
+                if boundaries[content_end_index].matched:
+                    content_start = boundaries[content_end_index].content_start
+
             content_end = (
-                boundaries[index + 1].heading_start
-                if index + 1 < len(boundaries)
+                boundaries[content_end_index + 1].heading_start
+                if content_end_index + 1 < len(boundaries)
                 else len(md_text)
             )
-            content_start = min(boundary.content_start, content_end)
+            content_start = min(content_start, content_end)
             section_md = md_text[content_start:content_end]
             section_blocks = extract_content_blocks(section_md, doc, include_images)
             sections.append(
@@ -262,6 +284,7 @@ class PyMuPDFExtractor:
                     content=section_blocks,
                 )
             )
+            index = content_end_index + 1
 
         return sections
 
@@ -342,6 +365,45 @@ class PyMuPDFExtractor:
             if "section-header" in run.classes:
                 return run
         return candidates[0]
+
+    @classmethod
+    def _is_title_only_same_level_boundary(
+        cls,
+        md_text: str,
+        section_boundary: _TocBoundary,
+        current: _TocBoundary,
+        next_boundary: _TocBoundary,
+    ) -> bool:
+        """Return true for same-page title/subtitle TOC siblings.
+
+        Some PDFs expose a chapter title and subtitle as same-level bookmarks
+        on the same page. If no visible content exists between their matched
+        headings, the first bookmark is a title wrapper rather than an empty
+        section; use the next boundary's content start for the first title and
+        suppress the subtitle sibling.
+        """
+        if (
+            current.level != next_boundary.level
+            or current.page_number != next_boundary.page_number
+        ):
+            return False
+
+        if (
+            not next_boundary.matched
+            and next_boundary.heading_start <= section_boundary.heading_start
+        ):
+            return True
+
+        if current.content_start > next_boundary.heading_start:
+            return False
+
+        between = md_text[current.content_start : next_boundary.heading_start]
+        return not cls._has_visible_markdown_content(between)
+
+    @staticmethod
+    def _has_visible_markdown_content(markdown: str) -> bool:
+        markdown = re.sub(r"!\[[^\]]*\]\([^)]+\)", "", markdown)
+        return bool(markdown.strip())
 
     @classmethod
     def _consume_heading_fragments(
