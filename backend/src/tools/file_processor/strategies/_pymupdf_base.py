@@ -229,8 +229,17 @@ class PyMuPDFExtractor:
                     run.text,
                 )
             else:
-                heading_start = page.start
-                content_start = page.start
+                previous = boundaries[-1] if boundaries else None
+                if (
+                    previous is not None
+                    and previous.page_number == page_num
+                    and (previous.matched or previous.content_start > page.start)
+                ):
+                    heading_start = previous.heading_start
+                    content_start = previous.content_start
+                else:
+                    heading_start = page.start
+                    content_start = page.start
 
             boundaries.append(
                 _TocBoundary(

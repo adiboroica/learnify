@@ -454,6 +454,73 @@ class TestPdfSplitWithPageAnchoredToc:
         body = "".join(b.text for b in sections[0].content if isinstance(b, TextBlock))
         assert body == body_text
 
+    def test_unmatched_grouped_same_page_subtitle_does_not_steal_page_prefix(self):
+        from tools.file_processor.models import TextBlock
+
+        reversal_heading = "## **REVERSAL** \n\n"
+        page_one_text = f"{reversal_heading}Reversal body starts here."
+        page_prefix = "Previous reversal tail continues at the top of the next page.\n\n"
+        grouped_heading = (
+            "## **TRANSGRESSIONS OF THE LAW** \n\n"
+            "## **Transgression I** \n\n"
+        )
+        transgression_body = "Transgression story body belongs under the grouped title."
+        page_two_text = f"{page_prefix}{grouped_heading}{transgression_body}"
+        separator = "\n\n"
+        md_text = f"{page_one_text}{separator}{page_two_text}"
+        page_two_start = len(page_one_text) + len(separator)
+        pages = [
+            _PageMarkdown(
+                number=1,
+                text=page_one_text,
+                start=0,
+                end=len(page_one_text),
+                boxes=[
+                    {
+                        "class": "section-header",
+                        "pos": (0, len(reversal_heading)),
+                    }
+                ],
+            ),
+            _PageMarkdown(
+                number=2,
+                text=page_two_text,
+                start=page_two_start,
+                end=len(md_text),
+                boxes=[
+                    {
+                        "class": "section-header",
+                        "pos": (
+                            len(page_prefix),
+                            len(page_prefix) + len(grouped_heading),
+                        ),
+                    }
+                ],
+            ),
+        ]
+
+        sections = PdfExtractor("dummy.pdf")._split_page_chunks_by_toc(
+            md_text,
+            pages,
+            [
+                (1, "REVERSAL", 1),
+                (1, "TRANSGRESSIONS OF THE LAW", 2),
+                (1, "Transgression I", 2),
+            ],
+            max_depth=1,
+            doc=object(),
+            include_images=False,
+        )
+
+        by_title = {
+            s.title: "".join(b.text for b in s.content if isinstance(b, TextBlock))
+            for s in sections
+        }
+
+        assert [s.title for s in sections] == ["REVERSAL", "TRANSGRESSIONS OF THE LAW"]
+        assert "Previous reversal tail" in by_title["REVERSAL"]
+        assert transgression_body in by_title["TRANSGRESSIONS OF THE LAW"]
+
 
 class TestPdfImagesAcrossChapters:
     """Regression: every chapter in a multi-chapter book with one image per
